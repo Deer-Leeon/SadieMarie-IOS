@@ -74,12 +74,9 @@ struct ClientSmsHistoryPopup: View {
                     Text("Sent to")
                         .font(AdminTheme.fontAdminSans(size: 13))
                         .foregroundStyle(AdminTheme.stone600)
-                    CopyablePhoneButton(
-                        phone: phoneLabel.isEmpty ? clientPhone : phoneLabel,
-                        font: AdminTheme.fontAdminSans(size: 13),
-                        color: AdminTheme.stone600,
-                        icon: nil
-                    )
+                    Text(Client.displayPhone(phoneLabel.isEmpty ? clientPhone : phoneLabel))
+                        .font(AdminTheme.fontAdminSans(size: 13))
+                        .foregroundStyle(AdminTheme.stone600)
                 }
             }
             Spacer(minLength: 8)
@@ -169,12 +166,9 @@ struct ClientSmsHistoryPopup: View {
                     .foregroundStyle(AdminTheme.stone500)
                     .monospacedDigit()
             }
-            CopyablePhoneButton(
-                phone: row.to,
-                font: AdminTheme.fontAdminSans(size: 11, weight: .medium),
-                color: AdminTheme.stone500,
-                icon: nil
-            )
+            Text(Client.displayPhone(row.to))
+                .font(AdminTheme.fontAdminSans(size: 11, weight: .medium))
+                .foregroundStyle(AdminTheme.stone500)
             Text(row.body)
                 .font(AdminTheme.fontAdminSans(size: 14))
                 .foregroundStyle(AdminTheme.stone700)

@@ -1464,6 +1464,21 @@ final class SadieMarieTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectingAClientKeepsTheSearchAndSortsByFirstName() {
+        let zoe = Client(id: "z", firstName: "Zoe", lastName: "Young", email: nil, phone: "18015550001")
+        let amy = Client(id: "a", firstName: "amy", lastName: "Ng", email: nil, phone: "18015550002")
+        let blank = Client(id: "b", firstName: "  ", lastName: "NoName", email: nil, phone: "18015550003")
+        let sorted = ManualBookingViewModel.sortedByFirstName([zoe, blank, amy])
+        XCTAssertEqual(sorted.map(\.id), ["a", "z", "b"])
+
+        let viewModel = ManualBookingViewModel(initialDate: Date())
+        viewModel.clientSearchQuery = "amy"
+        viewModel.selectDirectoryClient(amy)
+        XCTAssertEqual(viewModel.clientSearchQuery, "amy")
+        XCTAssertEqual(viewModel.selectedDirectoryClient?.id, "a")
+    }
+
+    @MainActor
     func testCommitScheduleAppendsVisitAndOpensSummary() {
         let viewModel = ManualBookingViewModel(
             initialDate: Date(),
@@ -1818,5 +1833,128 @@ final class SadieMarieTests: XCTestCase {
             isSignedOut: false
         )
         XCTAssertNil(shown, "A poll failure does not bring the note back.")
+    }
+
+    func testSameDayServicesKeepStartOrderAndSumThePrices() {
+        let morning = Appointment(
+            id: "b",
+            bookingTime: "2026-10-20T16:00:00.000Z",
+            serviceName: "Gloss",
+            clientPhone: "8015550100",
+            servicePrice: 40,
+            catalogueDurationMins: 30
+        )
+        let earlier = Appointment(
+            id: "a",
+            bookingTime: "2026-10-20T15:00:00.000Z",
+            serviceName: "Color",
+            clientPhone: "8015550100",
+            servicePrice: 70,
+            catalogueDurationMins: 90
+        )
+        let otherDay = Appointment(
+            id: "c",
+            bookingTime: "2026-10-21T15:00:00.000Z",
+            serviceName: "Later",
+            clientPhone: "8015550100",
+            servicePrice: 10,
+            catalogueDurationMins: 15
+        )
+        let otherClient = Appointment(
+            id: "d",
+            bookingTime: "2026-10-20T15:30:00.000Z",
+            serviceName: "Someone else",
+            clientPhone: "8015550199",
+            servicePrice: 200,
+            catalogueDurationMins: 60
+        )
+
+        let day = SameDayClientVisits.list(
+            anchored: morning,
+            among: [morning, earlier, otherDay, otherClient]
+        )
+        XCTAssertEqual(day.map { $0.id }, ["a", "b"])
+        XCTAssertEqual(SameDayClientVisits.totalPrice(day), 110)
+        XCTAssertEqual(SameDayClientVisits.totalMinutes(day), 120)
+        XCTAssertEqual(
+            SameDayClientVisits.thenLine(day.map { BookingDisplay.appointmentServiceLabel($0) }),
+            "Color, then Gloss"
+        )
+        let selected = SameDayClientVisits.ordered(day, selectedIds: ["b", "a"])
+        XCTAssertEqual(selected.map { $0.id }, ["a", "b"])
+    }
+
+    func testWeekMoneyIsProjectedUntilTheWeekEndsThenCollectedWithTips() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = BookingDisplay.iso8601Date(from: "2026-10-19T18:00:00.000Z")!
+        let currentWeek = (18...24).compactMap {
+            calendar.date(from: DateComponents(timeZone: calendar.timeZone, year: 2026, month: 10, day: $0))
+        }
+        let pastWeek = (11...17).compactMap {
+            calendar.date(from: DateComponents(timeZone: calendar.timeZone, year: 2026, month: 10, day: $0))
+        }
+        let extra = Appointment(
+            id: "extra",
+            bookingTime: "2026-10-19T16:00:00.000Z",
+            serviceName: "Tint",
+            servicePrice: 20
+        )
+        let confirmed = Appointment(
+            id: "visit",
+            bookingTime: "2026-10-19T16:00:00.000Z",
+            serviceName: "Color",
+            servicePrice: 70,
+            extras: [extra]
+        )
+        let noShow = Appointment(
+            id: "missed",
+            bookingTime: "2026-10-20T16:00:00.000Z",
+            serviceName: "Gloss",
+            status: AppointmentStatus.noShow.rawValue,
+            servicePrice: 100
+        )
+        let paid = Appointment(
+            id: "paid",
+            bookingTime: "2026-10-12T16:00:00.000Z",
+            serviceName: "Lift",
+            servicePrice: 70,
+            terminalPayment: AppointmentPaymentSummary(
+                id: "pay",
+                appointmentId: "paid",
+                paymentKind: .servicePayment,
+                paymentIntentId: nil,
+                readerId: nil,
+                status: .succeeded,
+                currency: "usd",
+                baseAmountCents: 7000,
+                tipAmountCents: 1500,
+                totalAmountCents: 8500,
+                failureCode: nil,
+                failureMessage: nil,
+                note: nil,
+                settledByEmail: nil,
+                paidAt: nil
+            )
+        )
+
+        XCTAssertEqual(
+            BookingDisplay.weekMoneyCaption(
+                days: currentWeek,
+                appointments: [confirmed, noShow],
+                now: now,
+                calendar: calendar
+            ),
+            "$90 projected"
+        )
+        XCTAssertEqual(
+            BookingDisplay.weekMoneyCaption(
+                days: pastWeek,
+                appointments: [paid],
+                now: now,
+                calendar: calendar
+            ),
+            "$85"
+        )
     }
 }

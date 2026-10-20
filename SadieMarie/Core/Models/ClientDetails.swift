@@ -539,7 +539,7 @@ struct ClearClientNoShowFlagPayload: Encodable, Sendable {
     }
 }
 
-/// `PATCH /api/admin/clients/{id}` — grant a one-time fee free pass.
+/// `PATCH /api/admin/clients/{id}` — grant or remove a one-time fee free pass.
 struct GrantClientFeeWaivePayload: Encodable, Sendable {
     enum Kind {
         case noShow
@@ -547,14 +547,21 @@ struct GrantClientFeeWaivePayload: Encodable, Sendable {
     }
 
     let kind: Kind
+    /// `true` grants the pass. `false` takes it away.
+    let waiveNext: Bool
+
+    init(kind: Kind, waiveNext: Bool = true) {
+        self.kind = kind
+        self.waiveNext = waiveNext
+    }
 
     nonisolated func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch kind {
         case .noShow:
-            try container.encode(true, forKey: .noShowWaiveNext)
+            try container.encode(waiveNext, forKey: .noShowWaiveNext)
         case .lateChange:
-            try container.encode(true, forKey: .lateChangeWaiveNext)
+            try container.encode(waiveNext, forKey: .lateChangeWaiveNext)
         }
     }
 

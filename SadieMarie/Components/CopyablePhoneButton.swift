@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Displayed client phone number. A tap copies it to the clipboard.
+/// Phone on a client's profile. A tap copies it. Do not use this anywhere else.
 struct CopyablePhoneButton: View {
     let phone: String
     var font: Font = AdminTheme.fontAdminSans(size: 13)

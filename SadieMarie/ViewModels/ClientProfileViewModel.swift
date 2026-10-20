@@ -267,6 +267,14 @@ final class ClientProfileViewModel {
     private(set) var feeWaiveError: String?
 
     func grantFeeWaive(kind: GrantClientFeeWaivePayload.Kind) async -> Bool {
+        await setFeeWaive(kind: kind, waiveNext: true)
+    }
+
+    func revokeFeeWaive(kind: GrantClientFeeWaivePayload.Kind) async -> Bool {
+        await setFeeWaive(kind: kind, waiveNext: false)
+    }
+
+    private func setFeeWaive(kind: GrantClientFeeWaivePayload.Kind, waiveNext: Bool) async -> Bool {
         guard let clientId = client?.id else { return false }
 
         isGrantingFeeWaive = true
@@ -274,7 +282,11 @@ final class ClientProfileViewModel {
         defer { isGrantingFeeWaive = false }
 
         do {
-            let updated = try await AdminAPIClient.shared.grantClientFeeWaive(id: clientId, kind: kind)
+            let updated = try await AdminAPIClient.shared.grantClientFeeWaive(
+                id: clientId,
+                kind: kind,
+                waiveNext: waiveNext
+            )
             client = mergeClient(updated)
             crmStats = ClientHistoryCrmStats(
                 totalBookings: crmStats.totalBookings,
@@ -291,8 +303,8 @@ final class ClientProfileViewModel {
                 lateChangeCancelCount: updated.lateChangeCancelCount ?? crmStats.lateChangeCancelCount,
                 lateChangeRescheduleCount: updated.lateChangeRescheduleCount ?? crmStats.lateChangeRescheduleCount,
                 noShowFlag: updated.noShowFlag ?? crmStats.noShowFlag,
-                noShowWaiveNext: updated.noShowWaiveNext ?? (kind == .noShow ? true : crmStats.noShowWaiveNext),
-                lateChangeWaiveNext: updated.lateChangeWaiveNext ?? (kind == .lateChange ? true : crmStats.lateChangeWaiveNext)
+                noShowWaiveNext: updated.noShowWaiveNext ?? (kind == .noShow ? waiveNext : crmStats.noShowWaiveNext),
+                lateChangeWaiveNext: updated.lateChangeWaiveNext ?? (kind == .lateChange ? waiveNext : crmStats.lateChangeWaiveNext)
             )
             return true
         } catch {

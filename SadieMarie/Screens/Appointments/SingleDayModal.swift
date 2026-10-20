@@ -83,6 +83,7 @@ struct SingleDayModal: View {
                     }
 
                 SingleDayTimelineView(
+                    day: activeDate,
                     items: positioned,
                     timeBlocks: positionedBlocks,
                     removingBlockId: viewModel.removingBlockId,

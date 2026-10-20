@@ -60,6 +60,28 @@ extension AdminAPIClient {
         )
     }
 
+    /// `POST /api/admin/appointments/bulk-day` — cancel or stack several same-day services.
+    func bulkDayChange(
+        action: String,
+        ids: [String],
+        start: String?,
+        sendSms: Bool
+    ) async throws {
+        let body = try BulkDayChangePayload(
+            action: action,
+            ids: ids,
+            start: start,
+            sendSms: sendSms
+        ).encodedJSON()
+        _ = try await fetch(
+            "appointments/bulk-day",
+            as: EmptyJSON.self,
+            method: .post,
+            body: body,
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `POST /api/admin/appointments/{id}/change-service` — same start, new service.
     func changeAppointmentService(
         id: String,
@@ -287,9 +309,13 @@ extension AdminAPIClient {
         return response.client
     }
 
-    /// `PATCH /api/admin/clients/{id}` — grant a one-time fee free pass (sends SMS).
-    func grantClientFeeWaive(id: String, kind: GrantClientFeeWaivePayload.Kind) async throws -> Client {
-        let body = try GrantClientFeeWaivePayload(kind: kind).encodedJSON()
+    /// `PATCH /api/admin/clients/{id}` — grant or remove a one-time fee free pass.
+    func grantClientFeeWaive(
+        id: String,
+        kind: GrantClientFeeWaivePayload.Kind,
+        waiveNext: Bool = true
+    ) async throws -> Client {
+        let body = try GrantClientFeeWaivePayload(kind: kind, waiveNext: waiveNext).encodedJSON()
         let response = try await fetch(
             "clients/\(id)",
             as: ClientMutationResponse.self,
@@ -442,8 +468,27 @@ struct ClientPhotoUploadResponse: Decodable, Sendable {
 }
 
 /// Decodes `{}` or any empty success body from admin PATCH/POST routes.
+/// Decodes `{}` or any empty success body from admin PATCH/POST routes.
 private struct EmptyJSON: Decodable, Sendable {
     nonisolated init(from decoder: Decoder) throws {}
+}
+
+private struct BulkDayChangePayload: Encodable, Sendable {
+    let action: String
+    let ids: [String]
+    let start: String?
+    let sendSms: Bool
+
+    nonisolated func encodedJSON() throws -> Data {
+        try JSONEncoder().encode(self)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case action
+        case ids
+        case start
+        case sendSms = "send_sms"
+    }
 }
 
 private struct ChangeServicePayload: Encodable, Sendable {

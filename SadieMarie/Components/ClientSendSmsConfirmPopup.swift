@@ -92,12 +92,9 @@ struct ClientSendSmsConfirmPopup: View {
                         .font(AdminTheme.fontAdminSans(size: 12))
                         .foregroundStyle(AdminTheme.stone500)
                 } else {
-                    CopyablePhoneButton(
-                        phone: clientPhone,
-                        font: AdminTheme.fontAdminSans(size: 12),
-                        color: AdminTheme.stone500,
-                        icon: nil
-                    )
+                    Text(Client.displayPhone(clientPhone))
+                        .font(AdminTheme.fontAdminSans(size: 12))
+                        .foregroundStyle(AdminTheme.stone500)
                 }
             }
             Text(copy.body)

@@ -17,6 +17,7 @@ struct BookingsCalendarContainerView: View {
     var onHourClick: ((Date, Int) -> Void)?
     var onBlockClick: ((TimeBlock) -> Void)?
     @Binding var rangeTitle: String
+    @Binding var weekDays: [Date]
 
     @State private var rangeStart = Calendar.current.startOfDay(for: Date())
     @State private var store: AppointmentCalendarStore
@@ -38,7 +39,8 @@ struct BookingsCalendarContainerView: View {
         onSelectAppointment: ((Appointment) -> Void)? = nil,
         onHourClick: ((Date, Int) -> Void)? = nil,
         onBlockClick: ((TimeBlock) -> Void)? = nil,
-        rangeTitle: Binding<String>
+        rangeTitle: Binding<String>,
+        weekDays: Binding<[Date]> = .constant([])
     ) {
         self.mode = mode
         self.gridAppointments = gridAppointments
@@ -53,6 +55,7 @@ struct BookingsCalendarContainerView: View {
         self.onHourClick = onHourClick
         self.onBlockClick = onBlockClick
         _rangeTitle = rangeTitle
+        _weekDays = weekDays
         _store = State(
             initialValue: AppointmentCalendarStore(
                 appointments: gridAppointments,
@@ -250,6 +253,7 @@ struct BookingsCalendarContainerView: View {
 
     private func publishRangeTitle() {
         rangeTitle = (mode == .threeDay || mode == .week) ? headerTitle : ""
+        weekDays = mode == .week ? visibleDays : []
     }
 }
 

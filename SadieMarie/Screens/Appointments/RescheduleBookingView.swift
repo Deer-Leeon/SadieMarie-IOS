@@ -4,6 +4,7 @@ import SwiftUI
 /// (any day + green/black open-hours dots), not Cal’s public embed.
 struct RescheduleBookingView: View {
     let appointment: Appointment
+    let appointments: [Appointment]
     var onBack: () -> Void
     var onSuccess: () -> Void
 
@@ -16,10 +17,20 @@ struct RescheduleBookingView: View {
         onBack: @escaping () -> Void,
         onSuccess: @escaping () -> Void
     ) {
-        self.appointment = appointment
+        self.init(appointments: [appointment], onBack: onBack, onSuccess: onSuccess)
+    }
+
+    init(
+        appointments: [Appointment],
+        onBack: @escaping () -> Void,
+        onSuccess: @escaping () -> Void
+    ) {
+        let list = appointments.isEmpty ? [] : appointments
+        self.appointments = list
+        self.appointment = list[0]
         self.onBack = onBack
         self.onSuccess = onSuccess
-        _viewModel = State(initialValue: RescheduleViewModel(appointment: appointment))
+        _viewModel = State(initialValue: RescheduleViewModel(appointments: list))
     }
 
     var body: some View {
@@ -223,6 +234,14 @@ struct RescheduleBookingView: View {
         VStack(spacing: 0) {
             Divider().overlay(AdminTheme.stone200)
             if viewModel.step == .schedule && !viewModel.isBootstrapping {
+                if viewModel.appointments.count > 1 {
+                    Text("Back to back, in this order: \(SameDayClientVisits.thenLine(viewModel.appointments.map { BookingDisplay.appointmentServiceLabel($0) })). The text names them the same way.")
+                        .font(AdminTheme.fontAdminSans(size: 12))
+                        .foregroundStyle(AdminTheme.stone500)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                }
                 AdminSendSmsToggle(
                     isOn: $sendSms,
                     disabled: viewModel.isCompleting
@@ -333,6 +352,7 @@ final class RescheduleViewModel {
         case schedule
     }
 
+    let appointments: [Appointment]
     let appointment: Appointment
     private(set) var booking: ManualBookingViewModel
     private(set) var step: Step = .schedule
@@ -342,15 +362,24 @@ final class RescheduleViewModel {
     /// When the appointment already has a matching service slug, skip the picker.
     private(set) var needsServicePick = false
 
-    init(appointment: Appointment) {
-        self.appointment = appointment
-        let seedDate = appointment.bookingTime
+    convenience init(appointment: Appointment) {
+        self.init(appointments: [appointment])
+    }
+
+    init(appointments: [Appointment]) {
+        let list = appointments.isEmpty ? [] : SameDayClientVisits.listKeepingOrder(appointments)
+        self.appointments = list
+        self.appointment = list[0]
+        let seedDate = list[0].bookingTime
             .flatMap(BookingDisplay.iso8601Date(from:))
             ?? Date()
         self.booking = ManualBookingViewModel(initialDate: seedDate)
     }
 
     var headerTitle: String {
+        if appointments.count > 1 {
+            return "Move \(appointments.count) services"
+        }
         if isBootstrapping {
             let name = appointment.serviceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return name.isEmpty ? "Move appointment" : name
@@ -379,8 +408,12 @@ final class RescheduleViewModel {
         booking.clientEmail = ClientEmail.usableDisplay(appointment.clientEmail) ?? ""
 
         await booking.loadServicesIfNeeded()
-        if let slug = appointment.serviceSlug,
-           let match = findService(slug: slug) {
+        if appointments.count > 1 {
+            booking.slotDurationMinsOverride = SameDayClientVisits.totalMinutes(appointments)
+            booking.slotExcludeAppointmentIds = appointments.map(\.id)
+        }
+        let slug = appointments.compactMap(\.serviceSlug).first { !$0.isEmpty } ?? appointment.serviceSlug
+        if let slug, let match = findService(slug: slug) {
             needsServicePick = false
             step = .schedule
             await booking.prepareSchedule(for: match)
@@ -416,12 +449,21 @@ final class RescheduleViewModel {
 
         do {
             let start = try StudioTime.slotToStudioLocalStart(isoUtc: slot)
-            _ = try await AdminAPIClient.shared.adminRescheduleAppointment(
-                id: appointment.id,
-                start: start,
-                eventTypeId: service.eventTypeId,
-                sendSms: sendSms
-            )
+            if appointments.count > 1 {
+                try await AdminAPIClient.shared.bulkDayChange(
+                    action: "reschedule",
+                    ids: appointments.map(\.id),
+                    start: start,
+                    sendSms: sendSms
+                )
+            } else {
+                _ = try await AdminAPIClient.shared.adminRescheduleAppointment(
+                    id: appointment.id,
+                    start: start,
+                    eventTypeId: service.eventTypeId,
+                    sendSms: sendSms
+                )
+            }
             return true
         } catch let error as AdminAPIError {
             if case .server(_, let body) = error {

@@ -226,6 +226,10 @@ struct Client: Identifiable, Hashable, Equatable, Sendable {
     }
 
     /// `(801) 555-1234` for 10 digits; `+1 (801) 555-1234` for 11 digits with leading `1`.
+    static func displayPhone(_ phone: String) -> String {
+        Client(id: "display", phone: phone).formattedPhone
+    }
+
     var formattedPhone: String {
         guard let phone, !phone.isEmpty else { return phone ?? "" }
         let digits = phone.filter(\.isNumber)

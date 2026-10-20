@@ -120,19 +120,25 @@ struct ManualBookingWizardView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button("Done", action: onClose)
-                    .font(AdminTheme.fontAdminSans(size: 13, weight: .semibold))
-                    .tracking(1.2)
-                    .textCase(.uppercase)
-                    .foregroundStyle(AdminTheme.stone700)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(AdminTheme.cardFill)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(AdminTheme.stone200, lineWidth: 1)
-                    )
+                Button {
+                    onClose()
+                } label: {
+                    Text("Done")
+                        .font(AdminTheme.fontAdminSans(size: 13, weight: .semibold))
+                        .tracking(1.2)
+                        .textCase(.uppercase)
+                        .foregroundStyle(AdminTheme.stone700)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .background(AdminTheme.cardFill)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(AdminTheme.stone200, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, Layout.contentPadding)
@@ -296,11 +302,18 @@ struct ManualBookingWizardView: View {
                 .foregroundStyle(AdminTheme.stone900)
             }
             Spacer()
-            Button("Done") {
+            Button {
                 dismissKeyboard()
+            } label: {
+                Text("Done")
+                    .font(AdminTheme.fontAdminSans(size: 15, weight: .semibold))
+                    .foregroundStyle(AdminTheme.stone900)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .font(AdminTheme.fontAdminSans(size: 15, weight: .semibold))
-            .foregroundStyle(AdminTheme.stone900)
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, Layout.contentPadding)
         .padding(.vertical, 8)

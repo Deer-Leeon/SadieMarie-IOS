@@ -151,6 +151,16 @@ struct BookingsTimeGridView: View {
                     )
                 }
             }
+
+            if BookingDisplay.CalendarFormatting.isToday(day, calendar: calendar) {
+                CurrentTimeLine(
+                    hourHeight: hourHeight,
+                    calendar: calendar,
+                    compact: isWeekStyle
+                )
+                    .allowsHitTesting(false)
+                    .zIndex(50)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
@@ -408,5 +418,60 @@ struct BookingsHourlyGridBackground: View {
             alignment: .top
         )
         .allowsHitTesting(false)
+    }
+}
+
+/// Horizontal mark at the exact current time. Drawn only on a column that is today.
+struct CurrentTimeLine: View {
+    let hourHeight: CGFloat
+    var calendar: Calendar = .current
+    /// Week columns are narrow, so the label drops AM/PM.
+    var compact: Bool = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            if let y = BookingDisplay.CalendarFormatting.nowLineOffset(
+                at: context.date,
+                hourHeight: hourHeight,
+                calendar: calendar
+            ) {
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(AdminTheme.stone900)
+                        .frame(height: 1.5)
+                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(AdminTheme.stone900)
+                            .frame(width: 7, height: 7)
+                        Text(Self.label(for: context.date, compact: compact))
+                            .font(AdminTheme.fontAdminSans(size: 9, weight: .semibold))
+                            .foregroundStyle(AdminTheme.cream)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(AdminTheme.stone900))
+                    }
+                    .fixedSize()
+                }
+                .offset(y: y - 3.5)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private static let fullFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h:mm a"
+        return formatter
+    }()
+
+    private static let compactFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h:mm"
+        return formatter
+    }()
+
+    private static func label(for date: Date, compact: Bool) -> String {
+        (compact ? compactFormatter : fullFormatter).string(from: date)
     }
 }

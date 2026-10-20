@@ -27,6 +27,13 @@ struct AppointmentDetailSheet: View {
     @State private var extraBusy = false
     @State private var extraError: String?
     @State private var showExtraPicker = false
+    @State private var selectingDay = false
+    @State private var selectedDayIds: Set<String> = []
+    @State private var bulkAppointments: [Appointment] = []
+    @State private var showBulkReschedule = false
+    @State private var showBulkCancel = false
+    @State private var bulkSendSms = true
+    @State private var bulkBusy = false
 
     init(
         appointment: Appointment,
@@ -53,17 +60,28 @@ struct AppointmentDetailSheet: View {
             .withExtras(liveExtras)
     }
 
+    /// The service currently open in this sheet.
+    private var current: Appointment { liveAppointment }
+
+    private var dayServices: [Appointment] {
+        SameDayClientVisits.list(anchored: current, among: knownAppointments)
+    }
+
+    private var orderedSelection: [Appointment] {
+        SameDayClientVisits.ordered(dayServices, selectedIds: selectedDayIds)
+    }
+
     private var headerStatus: BookingDisplay.DetailHeaderStatus {
-        BookingDisplay.detailHeaderStatus(for: appointment)
+        BookingDisplay.detailHeaderStatus(for: current)
     }
 
     private var isReadOnly: Bool {
-        BookingDisplay.isReadOnly(appointment)
+        BookingDisplay.isReadOnly(current)
     }
 
     private var canReschedule: Bool {
         guard !isReadOnly else { return false }
-        guard let slug = appointment.serviceSlug, !slug.isEmpty else {
+        guard let slug = current.serviceSlug, !slug.isEmpty else {
             return false
         }
         return true
@@ -86,15 +104,15 @@ struct AppointmentDetailSheet: View {
 
     private var canChargeNoShow: Bool {
         guard !isReadOnly else { return false }
-        guard let stripeId = appointment.stripeCustomerId, !stripeId.isEmpty,
-              let price = appointment.servicePrice, price > 0 else {
+        guard let stripeId = current.stripeCustomerId, !stripeId.isEmpty,
+              let price = current.servicePrice, price > 0 else {
             return false
         }
         return true
     }
 
     private var noShowFeeCents: Int {
-        guard let price = appointment.servicePrice else { return 0 }
+        guard let price = current.servicePrice else { return 0 }
         return BookingDisplay.noShowPenaltyCents(servicePriceDollars: price)
     }
 
@@ -154,7 +172,7 @@ struct AppointmentDetailSheet: View {
                             }
                         )
                     }
-                    if let notes = BookingDisplay.clientBookingNotes(for: appointment) {
+                    if let notes = BookingDisplay.clientBookingNotes(for: current) {
                         notesCard(notes)
                     }
                 }
@@ -209,10 +227,21 @@ struct AppointmentDetailSheet: View {
         }
         .fullScreenCover(isPresented: $showReschedule) {
             RescheduleBookingView(
-                appointment: appointment,
+                appointment: current,
                 onBack: { showReschedule = false },
                 onSuccess: {
                     showReschedule = false
+                    onMutated()
+                    onDismiss()
+                }
+            )
+        }
+        .fullScreenCover(isPresented: $showBulkReschedule) {
+            RescheduleBookingView(
+                appointments: bulkAppointments,
+                onBack: { showBulkReschedule = false },
+                onSuccess: {
+                    showBulkReschedule = false
                     onMutated()
                     onDismiss()
                 }
@@ -251,13 +280,27 @@ struct AppointmentDetailSheet: View {
             }
         }
         .overlay {
-            if showCancelConfirm {
+            if showBulkCancel {
+                BulkDayCancelOverlay(
+                    services: bulkAppointments,
+                    sendSms: $bulkSendSms,
+                    busy: bulkBusy,
+                    onDismiss: {
+                        if !bulkBusy { showBulkCancel = false }
+                    },
+                    onConfirm: {
+                        Task { await performBulkCancel() }
+                    }
+                )
+                .ignoresSafeArea()
+                .transition(.opacity)
+            } else if showCancelConfirm {
                 CancelAppointmentConfirmOverlay(
                     clientName: BookingDisplay.clientDisplayName(
-                        first: appointment.clientFirstName,
-                        last: appointment.clientLastName
+                        first: current.clientFirstName,
+                        last: current.clientLastName
                     ),
-                    bookingHasEnded: !BookingDisplay.isUpcoming(appointment),
+                    bookingHasEnded: !BookingDisplay.isUpcoming(current),
                     sendSms: $cancelSendSms,
                     busy: statusAction == .cancel,
                     onDismiss: {
@@ -273,7 +316,7 @@ struct AppointmentDetailSheet: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: showCancelConfirm)
+        .animation(.easeInOut(duration: 0.2), value: showCancelConfirm || showBulkCancel)
         .alert(
             "No-show fee charged",
             isPresented: $showStatusSuccessAlert
@@ -313,8 +356,8 @@ struct AppointmentDetailSheet: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(BookingDisplay.clientDisplayName(
-                        first: appointment.clientFirstName,
-                        last: appointment.clientLastName
+                        first: current.clientFirstName,
+                        last: current.clientLastName
                     ))
                     .font(AdminTheme.fontAdminSerif(size: 22))
                     .foregroundStyle(AdminTheme.stone900)
@@ -324,16 +367,11 @@ struct AppointmentDetailSheet: View {
                         .foregroundStyle(AdminTheme.stone500)
                 }
 
-                if let phone = appointment.clientPhone, !phone.isEmpty {
-                    CopyablePhoneButton(
-                        phone: phone,
-                        font: AdminTheme.fontAdminSans(size: 14),
-                        iconPointSize: 12,
-                        spacing: 8
-                    )
+                if let phone = current.clientPhone, !phone.isEmpty {
+                    detailLine(icon: "phone", text: Client.displayPhone(phone))
                 }
 
-                if let email = appointment.clientEmail, !email.isEmpty {
+                if let email = current.clientEmail, !email.isEmpty {
                     detailLine(icon: "envelope", text: email)
                 }
             }
@@ -343,8 +381,8 @@ struct AppointmentDetailSheet: View {
             openClientProfile()
         }
         .accessibilityAddTraits(.isButton)
-        .opacity(appointment.clientPhone?.filter(\.isNumber).isEmpty ?? true ? 0.55 : 1)
-        .allowsHitTesting(!(appointment.clientPhone?.filter(\.isNumber).isEmpty ?? true))
+        .opacity(current.clientPhone?.filter(\.isNumber).isEmpty ?? true ? 0.55 : 1)
+        .allowsHitTesting(!(current.clientPhone?.filter(\.isNumber).isEmpty ?? true))
     }
 
     private var timeCard: some View {
@@ -371,35 +409,111 @@ struct AppointmentDetailSheet: View {
 
     private var serviceCard: some View {
         AdminDetailCard {
-            VStack(alignment: .leading, spacing: 8) {
-                sectionLabel("Service", icon: "scissors")
-
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(BookingDisplay.appointmentServiceLabel(liveAppointment))
-                            .font(AdminTheme.fontAdminSerif(size: 18))
-                            .foregroundStyle(AdminTheme.stone900)
-
-                        if let description = appointment.serviceDescription,
-                           !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(description)
-                                .font(AdminTheme.fontAdminSans(size: 14))
-                                .foregroundStyle(AdminTheme.stone500)
-                                .italic()
-                                .lineLimit(4)
-                        }
-                    }
-
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline) {
+                    sectionLabel(dayServices.count > 1 ? "This day" : "Service", icon: "scissors")
                     Spacer(minLength: 8)
-
-                    if let priceText = BookingDisplay.formattedPrice(appointment.servicePrice) {
-                        Text(priceText)
-                            .font(AdminTheme.fontAdminSerif(size: 18))
+                    if let total = BookingDisplay.formattedPrice(SameDayClientVisits.totalPrice(dayServices)) {
+                        Text(total)
+                            .font(AdminTheme.fontAdminSerif(size: 22))
                             .foregroundStyle(AdminTheme.stone900)
                     }
                 }
+
+                if let description = current.serviceDescription,
+                   dayServices.count == 1,
+                   !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(description)
+                        .font(AdminTheme.fontAdminSans(size: 14))
+                        .foregroundStyle(AdminTheme.stone500)
+                        .italic()
+                        .lineLimit(4)
+                }
+
+                VStack(spacing: 8) {
+                    ForEach(dayServices) { service in
+                        dayServiceRow(service)
+                    }
+                }
+
+                if dayServices.count > 1, !BookingDisplay.isReadOnly(current) {
+                    Button {
+                        selectingDay.toggle()
+                        if !selectingDay { selectedDayIds = [] }
+                    } label: {
+                        Text((selectingDay ? "Done" : "Change several").uppercased())
+                            .font(AdminTheme.fontAdminSans(size: 11, weight: .medium))
+                            .tracking(1.6)
+                            .foregroundStyle(AdminTheme.stone700)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(AdminTheme.stone50)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
+    }
+
+    private func dayServiceRow(_ service: Appointment) -> some View {
+        let open = service.id == current.id
+        let checked = selectedDayIds.contains(service.id)
+        let order = orderedSelection.firstIndex(where: { $0.id == service.id }).map { $0 + 1 }
+        return Button {
+            if selectingDay {
+                guard !BookingDisplay.isReadOnly(service) else { return }
+                if checked {
+                    selectedDayIds.remove(service.id)
+                } else {
+                    selectedDayIds.insert(service.id)
+                }
+            } else if service.id != current.id {
+                showService(service)
+            }
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                if selectingDay {
+                    Image(systemName: checked ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(AdminTheme.stone900)
+                        .padding(.top, 2)
+                    if let order {
+                        Text("\(order)")
+                            .font(AdminTheme.fontAdminSans(size: 12, weight: .semibold))
+                            .foregroundStyle(AdminTheme.stone500)
+                            .frame(width: 16)
+                            .padding(.top, 3)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(BookingDisplay.appointmentServiceLabel(service))
+                        .font(AdminTheme.fontAdminSerif(size: 17))
+                        .foregroundStyle(AdminTheme.stone900)
+                        .multilineTextAlignment(.leading)
+                    Text(BookingDisplay.formattedDetailTimeRange(for: service))
+                        .font(AdminTheme.fontAdminSans(size: 12))
+                        .foregroundStyle(AdminTheme.stone500)
+                }
+                Spacer(minLength: 8)
+                if let price = BookingDisplay.formattedPrice(service.servicePrice) {
+                    Text(price)
+                        .font(AdminTheme.fontAdminSans(size: 14))
+                        .foregroundStyle(AdminTheme.stone700)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(open && !selectingDay ? AdminTheme.stone900.opacity(0.06) : AdminTheme.stone50)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(open || checked ? AdminTheme.stone900 : AdminTheme.stone200, lineWidth: open || checked ? 1.5 : 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(open ? .isSelected : [])
     }
 
     private func notesCard(_ notes: String) -> some View {
@@ -445,42 +559,64 @@ struct AppointmentDetailSheet: View {
             Divider().overlay(AdminTheme.stone200)
 
             VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    if canChangeService {
+                if selectingDay {
+                    let count = orderedSelection.count
+                    let length = ChairDuration.formatLabel(SameDayClientVisits.totalMinutes(orderedSelection))
+                    actionButton(
+                        title: count > 0 ? "Reschedule \(count) · \(length)" : "Reschedule selected",
+                        style: .neutral,
+                        disabled: count == 0 || isBusy || bulkBusy
+                    ) {
+                        bulkAppointments = orderedSelection
+                        showBulkReschedule = true
+                    }
+                    actionButton(
+                        title: count > 0 ? "Cancel \(count) · \(length)" : "Cancel selected",
+                        style: .destructive,
+                        disabled: count == 0 || isBusy || bulkBusy
+                    ) {
+                        bulkAppointments = orderedSelection
+                        bulkSendSms = true
+                        showBulkCancel = true
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        if canChangeService {
+                            actionButton(
+                                title: "Change service",
+                                style: .neutral,
+                                disabled: isBusy
+                            ) {
+                                showChangeService = true
+                            }
+                        }
+
                         actionButton(
-                            title: "Change service",
+                            title: "Reschedule",
                             style: .neutral,
-                            disabled: isBusy
+                            disabled: !canReschedule || isBusy
                         ) {
-                            showChangeService = true
+                            openReschedule()
                         }
                     }
 
-                    actionButton(
-                        title: "Reschedule",
-                        style: .neutral,
-                        disabled: !canReschedule || isBusy
-                    ) {
-                        openReschedule()
-                    }
-                }
+                    HStack(spacing: 8) {
+                        actionButton(
+                            title: statusAction?.isNoShow == true ? "Saving…" : "No-show",
+                            style: .amber,
+                            disabled: isBusy
+                        ) {
+                            showNoShowConfirm = true
+                        }
 
-                HStack(spacing: 8) {
-                    actionButton(
-                        title: statusAction?.isNoShow == true ? "Saving…" : "No-show",
-                        style: .amber,
-                        disabled: isBusy
-                    ) {
-                        showNoShowConfirm = true
-                    }
-
-                    actionButton(
-                        title: statusAction == .cancel ? "Canceling…" : "Cancel",
-                        style: .destructive,
-                        disabled: isBusy
-                    ) {
-                        cancelSendSms = true
-                        showCancelConfirm = true
+                        actionButton(
+                            title: statusAction == .cancel ? "Canceling…" : "Cancel",
+                            style: .destructive,
+                            disabled: isBusy
+                        ) {
+                            cancelSendSms = true
+                            showCancelConfirm = true
+                        }
                     }
                 }
             }
@@ -569,7 +705,7 @@ struct AppointmentDetailSheet: View {
         defer { extraBusy = false }
         do {
             let response = try await AdminAPIClient.shared.addAppointmentExtra(
-                appointmentId: appointment.id,
+                appointmentId: current.id,
                 eventTypeId: service.eventTypeId
             )
             if let visit = response.appointment {
@@ -591,7 +727,7 @@ struct AppointmentDetailSheet: View {
         defer { extraBusy = false }
         do {
             let response = try await AdminAPIClient.shared.deleteAppointmentExtra(
-                appointmentId: appointment.id,
+                appointmentId: current.id,
                 extraId: extraId
             )
             if let visit = response.appointment {
@@ -615,7 +751,7 @@ struct AppointmentDetailSheet: View {
         defer { extraBusy = false }
         do {
             let visit = try await AdminAPIClient.shared.patchAppointmentDuration(
-                appointmentId: appointment.id,
+                appointmentId: current.id,
                 durationMins: next
             )
             applyVisit(visit)
@@ -625,7 +761,37 @@ struct AppointmentDetailSheet: View {
     }
 
     private func openClientProfile() {
-        clientProfileEntry = .fromAppointment(appointment)
+        clientProfileEntry = .fromAppointment(current)
+    }
+
+    private func showService(_ next: Appointment) {
+        guard next.id != current.id else { return }
+        liveVisit = next
+        livePayment = next.terminalPayment
+        liveExtras = next.extras
+        statusError = nil
+        extraError = nil
+    }
+
+    private func performBulkCancel() async {
+        guard !bulkBusy, !bulkAppointments.isEmpty else { return }
+        bulkBusy = true
+        statusError = nil
+        defer { bulkBusy = false }
+        do {
+            try await AdminAPIClient.shared.bulkDayChange(
+                action: "cancel",
+                ids: bulkAppointments.map(\.id),
+                start: nil,
+                sendSms: bulkSendSms
+            )
+            showBulkCancel = false
+            onMutated()
+            onDismiss()
+        } catch {
+            showBulkCancel = false
+            statusError = Self.friendlyStatusError(error)
+        }
     }
 
     private func openReschedule() {
@@ -668,7 +834,7 @@ struct AppointmentDetailSheet: View {
 
         do {
             let response = try await AdminAPIClient.shared.updateAppointmentStatus(
-                id: appointment.id,
+                id: current.id,
                 status: status,
                 chargeNoShow: chargeNoShow,
                 sendSms: action == .cancel ? sendSms : nil
@@ -676,7 +842,7 @@ struct AppointmentDetailSheet: View {
             if let calError = response.calCancelError, !calError.isEmpty {
                 let expectedPastReject =
                     action == .cancel
-                    && !BookingDisplay.isUpcoming(appointment)
+                    && !BookingDisplay.isUpcoming(current)
                     && calError.range(
                         of: "already ended",
                         options: .caseInsensitive
@@ -954,4 +1120,57 @@ private struct CancelAppointmentConfirmOverlay: View {
         onDismiss: {},
         onMutated: {}
     )
+}
+
+/// Confirm canceling several same-day services, and show the text that will name them.
+private struct BulkDayCancelOverlay: View {
+    let services: [Appointment]
+    @Binding var sendSms: Bool
+    var busy: Bool
+    var onDismiss: () -> Void
+    var onConfirm: () -> Void
+
+    private var line: String {
+        SameDayClientVisits.thenLine(services.map { service in
+            let name = BookingDisplay.appointmentServiceLabel(service)
+            let time = BookingDisplay.formattedTime(for: service)
+            return time == "—" ? name : "\(name) at \(time)"
+        })
+    }
+
+    var body: some View {
+        ZStack {
+            AdminTheme.cream.opacity(0.72)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    if !busy { onDismiss() }
+                }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Cancel these services?")
+                    .font(AdminTheme.fontAdminSerif(size: 22))
+                    .foregroundStyle(AdminTheme.stone900)
+                Text(line)
+                    .font(AdminTheme.fontAdminSans(size: 14))
+                    .foregroundStyle(AdminTheme.stone700)
+                Text("The text names them in this order. Nothing else on this day is canceled.")
+                    .font(AdminTheme.fontAdminSans(size: 12))
+                    .foregroundStyle(AdminTheme.stone500)
+                AdminSendSmsToggle(isOn: $sendSms, disabled: busy)
+                HStack {
+                    Button("Keep", action: onDismiss)
+                        .disabled(busy)
+                    Spacer()
+                    Button(busy ? "Canceling…" : "Cancel them", action: onConfirm)
+                        .disabled(busy)
+                        .foregroundStyle(AdminTheme.rose600)
+                }
+                .font(AdminTheme.fontAdminSans(size: 14, weight: .medium))
+            }
+            .padding(20)
+            .frame(maxWidth: 420)
+            .background(AdminTheme.cardFill)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 20)
+        }
+    }
 }

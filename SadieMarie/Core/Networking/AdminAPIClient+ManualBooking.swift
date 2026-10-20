@@ -15,7 +15,9 @@ extension AdminAPIClient {
     func fetchManualBookingSlots(
         eventTypeId: Int,
         date: String,
-        end: String? = nil
+        end: String? = nil,
+        durationMins: Int? = nil,
+        excludeAppointmentIds: [String] = []
     ) async throws -> Data {
         var queryItems = [
             URLQueryItem(name: "eventTypeId", value: String(eventTypeId)),
@@ -23,6 +25,14 @@ extension AdminAPIClient {
         ]
         if let end, end != date {
             queryItems.append(URLQueryItem(name: "end", value: end))
+        }
+        if let durationMins, durationMins > 0 {
+            queryItems.append(URLQueryItem(name: "durationMins", value: String(durationMins)))
+        }
+        if !excludeAppointmentIds.isEmpty {
+            queryItems.append(
+                URLQueryItem(name: "exclude", value: excludeAppointmentIds.joined(separator: ","))
+            )
         }
         return try await fetchData(
             "manual-booking/slots",

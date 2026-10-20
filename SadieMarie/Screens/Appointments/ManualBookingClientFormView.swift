@@ -176,12 +176,9 @@ struct ManualBookingClientFormView: View {
                     .font(AdminTheme.fontAdminSans(size: 14, weight: .medium))
                     .foregroundStyle(selected ? AdminTheme.cream : AdminTheme.stone900)
                 if let phone = client.phone, !phone.isEmpty {
-                    CopyablePhoneButton(
-                        phone: phone,
-                        font: AdminTheme.fontAdminSans(size: 12),
-                        color: selected ? AdminTheme.stone300 : AdminTheme.stone500,
-                        icon: nil
-                    )
+                    Text(client.formattedPhone)
+                        .font(AdminTheme.fontAdminSans(size: 12))
+                        .foregroundStyle(selected ? AdminTheme.stone300 : AdminTheme.stone500)
                 }
                 if let email = ClientEmail.usableDisplay(client.email) {
                     Text(email)
@@ -227,12 +224,9 @@ struct ManualBookingClientFormView: View {
                 .font(AdminTheme.fontAdminSerif(size: 20))
                 .foregroundStyle(AdminTheme.stone900)
             if !viewModel.clientPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                CopyablePhoneButton(
-                    phone: viewModel.clientPhone,
-                    font: AdminTheme.fontAdminSans(size: 13),
-                    color: AdminTheme.stone600,
-                    icon: nil
-                )
+                Text(Client.displayPhone(viewModel.clientPhone))
+                    .font(AdminTheme.fontAdminSans(size: 13))
+                    .foregroundStyle(AdminTheme.stone600)
             }
             if let email = ClientEmail.usableDisplay(viewModel.clientEmail) {
                 Text(email)

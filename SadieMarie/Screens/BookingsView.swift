@@ -48,6 +48,7 @@ struct BookingsView: View {
     @State private var showSettings = false
     @State private var appliedNoShowFlagRevision = 0
     @State private var rangeTitle = ""
+    @State private var weekDays: [Date] = []
 
     var body: some View {
         NavigationStack {
@@ -80,13 +81,25 @@ struct BookingsView: View {
                             }
                         }
 
-                        Text(showsRangeCaption && !rangeTitle.isEmpty ? rangeTitle : " ")
-                            .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
-                            .foregroundStyle(AdminTheme.stone500)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .opacity(showsRangeCaption && !rangeTitle.isEmpty ? 1 : 0)
-                            .accessibilityHidden(!showsRangeCaption || rangeTitle.isEmpty)
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(showsRangeCaption && !rangeTitle.isEmpty ? rangeTitle : " ")
+                                .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
+                                .foregroundStyle(AdminTheme.stone500)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .opacity(showsRangeCaption && !rangeTitle.isEmpty ? 1 : 0)
+                                .accessibilityHidden(!showsRangeCaption || rangeTitle.isEmpty)
+
+                            Spacer(minLength: 8)
+
+                            if let weekMoneyCaption {
+                                Text(weekMoneyCaption)
+                                    .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
+                                    .foregroundStyle(AdminTheme.stone900)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
                     }
                     .padding(.horizontal, AppLayout.screenPadding)
                     .padding(.top, 8)
@@ -316,7 +329,16 @@ struct BookingsView: View {
                 slotAction = CalendarSlotActionFocus(date: date, hour: hour)
             },
             onBlockClick: { selectedBlock = $0 },
-            rangeTitle: $rangeTitle
+            rangeTitle: $rangeTitle,
+            weekDays: $weekDays
+        )
+    }
+
+    private var weekMoneyCaption: String? {
+        guard mode == .week, !weekDays.isEmpty else { return nil }
+        return BookingDisplay.weekMoneyCaption(
+            days: weekDays,
+            appointments: viewModel.calendarAppointments
         )
     }
 

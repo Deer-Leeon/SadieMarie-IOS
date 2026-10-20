@@ -1,5 +1,24 @@
 import SwiftUI
 
+private struct FeePassConfirm: Identifiable {
+    enum Action {
+        case grant
+        case revoke
+    }
+
+    let kind: GrantClientFeeWaivePayload.Kind
+    let action: Action
+
+    var id: String {
+        switch (action, kind) {
+        case (.grant, .noShow): return "grant-no-show"
+        case (.grant, .lateChange): return "grant-late"
+        case (.revoke, .noShow): return "revoke-no-show"
+        case (.revoke, .lateChange): return "revoke-late"
+        }
+    }
+}
+
 /// CRM client dossier — directory or appointment entry (mirrors web `ClientProfileModal`).
 struct ClientProfileView: View {
     let entry: ClientProfileEntry
@@ -23,7 +42,7 @@ struct ClientProfileView: View {
     @State private var showPastAppointments = false
     @State private var showSmsHistory = false
     @State private var sendSmsKind: ManualClientSmsKind?
-    @State private var grantWaiveKind: GrantClientFeeWaivePayload.Kind?
+    @State private var feePassConfirm: FeePassConfirm?
     @State private var confirmConsentReview = false
     @State private var showGoogleReviewEditor = false
     @State private var draftReviewPending = false
@@ -467,28 +486,41 @@ struct ClientProfileView: View {
             }
         }
         .confirmationDialog(
-            grantConfirmTitle,
+            feePassConfirmTitle,
             isPresented: Binding(
-                get: { grantWaiveKind != nil },
-                set: { if !$0 { grantWaiveKind = nil } }
+                get: { feePassConfirm != nil },
+                set: { if !$0 { feePassConfirm = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Yes, grant free pass") {
-                guard let kind = grantWaiveKind else { return }
-                Task {
-                    let ok = await viewModel.grantFeeWaive(kind: kind)
-                    if ok, let client = viewModel.client {
-                        onClientUpdated?(client)
+            if feePassConfirm?.action == .revoke {
+                Button("Yes, remove free pass", role: .destructive) {
+                    guard let confirm = feePassConfirm else { return }
+                    Task {
+                        let ok = await viewModel.revokeFeeWaive(kind: confirm.kind)
+                        if ok, let client = viewModel.client {
+                            onClientUpdated?(client)
+                        }
+                        feePassConfirm = nil
                     }
-                    grantWaiveKind = nil
+                }
+            } else {
+                Button("Yes, grant free pass") {
+                    guard let confirm = feePassConfirm else { return }
+                    Task {
+                        let ok = await viewModel.grantFeeWaive(kind: confirm.kind)
+                        if ok, let client = viewModel.client {
+                            onClientUpdated?(client)
+                        }
+                        feePassConfirm = nil
+                    }
                 }
             }
             Button("Cancel", role: .cancel) {
-                grantWaiveKind = nil
+                feePassConfirm = nil
             }
         } message: {
-            Text(grantConfirmMessage)
+            Text(feePassConfirmMessage)
         }
     }
 
@@ -673,21 +705,31 @@ struct ClientProfileView: View {
         draftGoogleReviewStars = viewModel.client?.googleReviewStars
     }
 
-    private var grantConfirmTitle: String {
-        switch grantWaiveKind {
-        case .lateChange:
-            return "Grant a one-time Late-Change free pass?"
-        case .noShow, .none:
-            return "Grant a one-time no-show free pass?"
+    private var feePassConfirmTitle: String {
+        let late = feePassConfirm?.kind == .lateChange
+        switch feePassConfirm?.action {
+        case .revoke:
+            return late
+                ? "Remove the one-time Late-Change free pass?"
+                : "Remove the one-time no-show free pass?"
+        case .grant, .none:
+            return late
+                ? "Grant a one-time Late-Change free pass?"
+                : "Grant a one-time no-show free pass?"
         }
     }
 
-    private var grantConfirmMessage: String {
-        switch grantWaiveKind {
-        case .lateChange:
-            return "Their next late cancel or reschedule will not be charged. An SMS will tell them. After that event, they will be charged again unless you grant another pass."
-        case .noShow, .none:
-            return "Their next no-show will not be charged. An SMS will tell them. After that event, they will be charged again unless you grant another pass."
+    private var feePassConfirmMessage: String {
+        let late = feePassConfirm?.kind == .lateChange
+        switch feePassConfirm?.action {
+        case .revoke:
+            return late
+                ? "Their next late cancel or reschedule will be charged. They will not get a text about this."
+                : "Their next no-show will be charged. They will not get a text about this."
+        case .grant, .none:
+            return late
+                ? "Their next late cancel or reschedule will not be charged. An SMS will tell them. After that event, they will be charged again unless you grant another pass."
+                : "Their next no-show will not be charged. An SMS will tell them. After that event, they will be charged again unless you grant another pass."
         }
     }
 
@@ -715,9 +757,29 @@ struct ClientProfileView: View {
             .foregroundStyle(AdminTheme.stone700)
             .fixedSize(horizontal: false, vertical: true)
 
-            if !freeNext {
+            if freeNext {
                 Button {
-                    grantWaiveKind = kind
+                    feePassConfirm = FeePassConfirm(kind: kind, action: .revoke)
+                } label: {
+                    Text(viewModel.isGrantingFeeWaive ? "Removing…" : "Remove free pass")
+                        .font(AdminTheme.fontAdminSans(size: 11, weight: .semibold))
+                        .tracking(0.8)
+                        .foregroundStyle(AdminTheme.rose600)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(AdminTheme.cardFill)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(AdminTheme.rose600.opacity(0.35), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .disabled(viewModel.isGrantingFeeWaive)
+                .padding(.top, 2)
+            } else {
+                Button {
+                    feePassConfirm = FeePassConfirm(kind: kind, action: .grant)
                 } label: {
                     Text(viewModel.isGrantingFeeWaive ? "Granting…" : "Grant free pass")
                         .font(AdminTheme.fontAdminSans(size: 11, weight: .semibold))

@@ -459,6 +459,47 @@ enum BookingDisplay {
         }
     }
 
+    /// Quoted service prices for a week that is still open, plus attached extras.
+    /// No-shows are omitted. Tips are not included.
+    static func projectedCents(for appointments: [Appointment]) -> Int {
+        appointments.reduce(0) { total, appointment in
+            guard !isNoShow(appointment) else { return total }
+            return total
+                + quotedCents(appointment)
+                + appointment.extras.reduce(0) { extraTotal, extra in
+                    extraTotal + quotedCents(extra)
+                }
+        }
+    }
+
+    /// `$980` for a finished week, or `$1,240 projected` while the week is current or ahead.
+    static func weekMoneyCaption(
+        days: [Date],
+        appointments: [Appointment],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> String? {
+        guard let last = days.last else { return nil }
+        let today = calendar.startOfDay(for: now)
+        let inWeek = appointments.filter { appointment in
+            guard
+                let iso = appointment.bookingTime,
+                let start = iso8601Date(from: iso)
+            else { return false }
+            return days.contains { calendar.isDate(start, inSameDayAs: $0) }
+        }
+        let weekIsPast = calendar.startOfDay(for: last) < today
+        if weekIsPast {
+            return formattedCents(collectedCents(for: inWeek))
+        }
+        return "\(formattedCents(projectedCents(for: inWeek))) projected"
+    }
+
+    private static func quotedCents(_ appointment: Appointment) -> Int {
+        guard let price = appointment.servicePrice, price > 0 else { return 0 }
+        return Int((price * 100).rounded())
+    }
+
     private static func settledTotalCents(_ payment: AppointmentPaymentSummary?) -> Int {
         guard let payment, payment.isSettled, payment.totalAmountCents > 0 else { return 0 }
         return payment.totalAmountCents

@@ -3,6 +3,7 @@ import SwiftUI
 /// Single-day timeline — hour grid with tappable rows for blocking time.
 /// Fits 9 AM–9 PM in the available height (no scroll), matching 3-day / week.
 struct SingleDayTimelineView: View {
+    let day: Date
     let items: [PositionedAppointment]
     let timeBlocks: [PositionedTimeBlock]
     var removingBlockId: String?
@@ -59,6 +60,11 @@ struct SingleDayTimelineView: View {
                             appointmentCards(hourHeight: hourHeight)
                                 .frame(height: hourBandHeight)
                                 .zIndex(3)
+                            if BookingDisplay.CalendarFormatting.isToday(day, calendar: calendar) {
+                                CurrentTimeLine(hourHeight: hourHeight, calendar: calendar)
+                                    .frame(height: hourBandHeight, alignment: .top)
+                                    .zIndex(4)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: gridBodyHeight, alignment: .top)

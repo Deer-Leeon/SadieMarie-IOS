@@ -52,6 +52,10 @@ final class ManualBookingViewModel {
     private(set) var scheduleOverrides: [ScheduleOverride] = []
     private(set) var monthLoading = false
     private(set) var monthError: String?
+    /// When set, the slot grid and occupied marks use this length instead of the service's own.
+    var slotDurationMinsOverride: Int?
+    /// Appointment ids that should not count as busy while picking a new time.
+    var slotExcludeAppointmentIds: [String] = []
 
     private let initialDateISO: String?
     private let seedHour: Int?
@@ -68,6 +72,8 @@ final class ManualBookingViewModel {
         let eventTypeId: Int
         let year: Int
         let month: Int
+        let durationMins: Int
+        let excludeKey: String
     }
 
     private struct MonthCacheEntry {
@@ -125,7 +131,6 @@ final class ManualBookingViewModel {
         clientPhone = client.formattedPhone.isEmpty ? (client.phone ?? "") : client.formattedPhone
         phoneTouched = false
         emailTouched = false
-        clientSearchQuery = ""
         if !lock {
             clientEntryMode = .existing
         }
@@ -173,19 +178,36 @@ final class ManualBookingViewModel {
     var filteredDirectoryClients: [Client] {
         let q = clientSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let digits = q.filter(\.isNumber)
-        guard !q.isEmpty else { return Array(directoryClients.prefix(40)) }
-        return directoryClients.filter { client in
-            if client.displayName.lowercased().contains(q) { return true }
-            if let email = client.email?.lowercased(), email.contains(q) { return true }
-            if client.formattedPhone.lowercased().contains(q) { return true }
-            if digits.count >= 3, let phone = client.phone {
-                let phoneDigits = phone.filter(\.isNumber)
-                if phoneDigits.contains(digits) { return true }
+        let matched: [Client]
+        if q.isEmpty {
+            matched = directoryClients
+        } else {
+            matched = directoryClients.filter { client in
+                if client.displayName.lowercased().contains(q) { return true }
+                if let email = client.email?.lowercased(), email.contains(q) { return true }
+                if client.formattedPhone.lowercased().contains(q) { return true }
+                if digits.count >= 3, let phone = client.phone {
+                    let phoneDigits = phone.filter(\.isNumber)
+                    if phoneDigits.contains(digits) { return true }
+                }
+                return false
             }
-            return false
         }
-        .prefix(40)
-        .map { $0 }
+        return Self.sortedByFirstName(matched)
+    }
+
+    /// First name A–Z, then last name. Blank first names go last. The only order this list uses.
+    static func sortedByFirstName(_ clients: [Client]) -> [Client] {
+        clients.sorted { a, b in
+            let aFirst = (a.firstName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let bFirst = (b.firstName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if aFirst.isEmpty != bFirst.isEmpty { return !aFirst.isEmpty }
+            let byFirst = aFirst.localizedCaseInsensitiveCompare(bFirst)
+            if byFirst != .orderedSame { return byFirst == .orderedAscending }
+            let aLast = (a.lastName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let bLast = (b.lastName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return aLast.localizedCaseInsensitiveCompare(bLast) == .orderedAscending
+        }
     }
 
     func loadDirectoryClientsIfNeeded() async {
@@ -371,7 +393,7 @@ final class ManualBookingViewModel {
         }
         return StudioScheduleWindows.isAppointmentWithinStudioWindows(
             slotLocalHhmm: hhmm,
-            durationMins: selectedService?.durationMins,
+            durationMins: slotDurationMinsOverride ?? selectedService?.durationMins,
             windows: selectedDayWindows
         )
     }
@@ -383,7 +405,7 @@ final class ManualBookingViewModel {
         if occupiedStartMs.contains(startMs) {
             return true
         }
-        var slotMins = selectedService?.durationMins ?? 15
+        var slotMins = slotDurationMinsOverride ?? selectedService?.durationMins ?? 15
         if slotMins <= 0 { slotMins = 15 }
         let endMs = startMs + Int64(slotMins) * 60_000
         return pendingVisits.contains { visit in
@@ -523,11 +545,16 @@ final class ManualBookingViewModel {
         }
         let notes = Self.notesForApi(bookingNotes)
         if let editingVisitId, let index = pendingVisits.firstIndex(where: { $0.id == editingVisitId }) {
+            let existing = pendingVisits[index]
+            let sameSlot = existing.slotIsoUtc == slot
+                && existing.service.eventTypeId == service.eventTypeId
             pendingVisits[index] = PendingManualVisit(
                 id: editingVisitId,
                 service: service,
                 slotIsoUtc: slot,
-                notes: notes
+                notes: notes,
+                calBookingUid: sameSlot ? existing.calBookingUid : nil,
+                calStartIso: sameSlot ? existing.calStartIso : nil
             )
         } else {
             pendingVisits.append(
@@ -734,17 +761,30 @@ final class ManualBookingViewModel {
                     clientLastName: trimmedLast,
                     clientEmail: optionalEmail,
                     clientPhoneDigits: parsedPhone.digits,
-                    bookingNotes: visit.notes
+                    bookingNotes: visit.notes,
+                    existingCalBookingUid: visit.calBookingUid,
+                    existingStartIso: visit.calStartIso
                 )
                 remaining.removeAll { $0.id == visit.id }
                 bookedCount += 1
             } catch let error as ManualBookingExecutionError {
-                pendingVisits = remaining
-                errorMessage = partialFailureMessage(
-                    bookedCount: bookedCount,
-                    total: total,
-                    detail: error.localizedDescription
-                )
+                if case .calBookedButSyncFailed(let uid, let startIso, _) = error,
+                   let index = remaining.firstIndex(where: { $0.id == visit.id }) {
+                    remaining[index].calBookingUid = uid
+                    remaining[index].calStartIso = startIso
+                    pendingVisits = remaining
+                    let finish = error.localizedDescription
+                    errorMessage = bookedCount == 0
+                        ? finish
+                        : "Booked \(bookedCount) of \(total). \(finish)"
+                } else {
+                    pendingVisits = remaining
+                    errorMessage = partialFailureMessage(
+                        bookedCount: bookedCount,
+                        total: total,
+                        detail: error.localizedDescription
+                    )
+                }
                 if bookedCount > 0 { onSuccess() }
                 return
             } catch let error as ClientEmailValidationError {
@@ -877,7 +917,13 @@ final class ManualBookingViewModel {
 
     private func cacheKey(year: Int, month: Int) -> MonthCacheKey? {
         guard let eventTypeId = selectedService?.eventTypeId else { return nil }
-        return MonthCacheKey(eventTypeId: eventTypeId, year: year, month: month)
+        return MonthCacheKey(
+            eventTypeId: eventTypeId,
+            year: year,
+            month: month,
+            durationMins: slotDurationMinsOverride ?? 0,
+            excludeKey: slotExcludeAppointmentIds.sorted().joined(separator: ",")
+        )
     }
 
     private func cachedMonth(year: Int, month: Int) -> MonthCacheEntry? {
@@ -1016,7 +1062,9 @@ final class ManualBookingViewModel {
         async let slotsDataTask = AdminAPIClient.shared.fetchManualBookingSlots(
             eventTypeId: service.eventTypeId,
             date: queryStart,
-            end: rangeEnd
+            end: rangeEnd,
+            durationMins: slotDurationMinsOverride,
+            excludeAppointmentIds: slotExcludeAppointmentIds
         )
         async let scheduleTask = AdminAPIClient.shared.fetchAvailability()
 

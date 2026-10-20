@@ -255,6 +255,23 @@ extension BookingDisplay {
       return max(0, start * hourHeight)
     }
 
+    /// Distance from the 9 AM rule to `date`, or nil when that time is outside the grid.
+    static func nowLineOffset(
+        at date: Date,
+        hourHeight: CGFloat,
+        calendar: Foundation.Calendar = .current
+    ) -> CGFloat? {
+        let hour = calendar.component(.hour, from: date)
+        let minute = calendar.component(.minute, from: date)
+        let second = calendar.component(.second, from: date)
+        let hoursFromStart = CGFloat(hour - layoutHourStart)
+            + CGFloat(minute) / 60
+            + CGFloat(second) / 3600
+        let span = CGFloat(layoutHourEnd - layoutHourStart)
+        guard hoursFromStart >= 0, hoursFromStart <= span else { return nil }
+        return hoursFromStart * hourHeight
+    }
+
     static func blockHeight(
         start: Date,
         end: Date,

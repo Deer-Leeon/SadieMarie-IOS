@@ -38,17 +38,25 @@ struct PendingManualVisit: Identifiable, Hashable, Sendable {
     var service: ManualBookingServiceOption
     var slotIsoUtc: String
     var notes: String?
+    /// Set once Cal.com accepts the visit. A later tap finishes the studio save
+    /// with this id instead of creating another booking.
+    var calBookingUid: String?
+    var calStartIso: String?
 
     init(
         id: UUID = UUID(),
         service: ManualBookingServiceOption,
         slotIsoUtc: String,
-        notes: String? = nil
+        notes: String? = nil,
+        calBookingUid: String? = nil,
+        calStartIso: String? = nil
     ) {
         self.id = id
         self.service = service
         self.slotIsoUtc = slotIsoUtc
         self.notes = notes
+        self.calBookingUid = calBookingUid
+        self.calStartIso = calStartIso
     }
 
     var dateLabel: String {
@@ -550,6 +558,8 @@ enum ManualBookingExecution {
         clientEmail: String?,
         clientPhoneDigits: String,
         bookingNotes: String? = nil,
+        existingCalBookingUid: String? = nil,
+        existingStartIso: String? = nil,
         api: AdminAPIClient = .shared
     ) async throws {
         if let clientEmail, !ClientEmail.isValidOptional(clientEmail) {
@@ -557,39 +567,52 @@ enum ManualBookingExecution {
         }
         let normalizedEmail = clientEmail.flatMap { ClientEmail.validatedOptional($0) }
 
-        let start = try StudioTime.slotToStudioLocalStart(isoUtc: slotIsoUtc)
         let clientName = [clientFirstName, clientLastName]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
 
-        let createData = try await api.createManualBooking(
-            ManualBookingCreatePayload(
-                eventTypeId: service.eventTypeId,
-                start: start,
-                clientFirstName: clientFirstName,
-                clientLastName: clientLastName,
-                clientName: clientName,
-                clientEmail: normalizedEmail,
-                clientPhone: clientPhoneDigits,
-                bookingNotes: bookingNotes
+        let calUid: String
+        let bookingTime: String
+        let endTime: String?
+        let savedUid = existingCalBookingUid?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !savedUid.isEmpty {
+            calUid = savedUid
+            bookingTime = existingStartIso ?? slotIsoUtc
+            endTime = StudioTime.bookingEndFromDuration(
+                startIso: bookingTime,
+                durationMins: service.durationMins
             )
-        )
+        } else {
+            let start = try StudioTime.slotToStudioLocalStart(isoUtc: slotIsoUtc)
+            let createData = try await api.createManualBooking(
+                ManualBookingCreatePayload(
+                    eventTypeId: service.eventTypeId,
+                    start: start,
+                    clientFirstName: clientFirstName,
+                    clientLastName: clientLastName,
+                    clientName: clientName,
+                    clientEmail: normalizedEmail,
+                    clientPhone: clientPhoneDigits,
+                    bookingNotes: bookingNotes
+                )
+            )
 
-        guard let booking = ManualBookingCalBooking.extract(from: createData) else {
-            throw ManualBookingExecutionError.missingCalBookingReference
+            guard let booking = ManualBookingCalBooking.extract(from: createData) else {
+                throw ManualBookingExecutionError.missingCalBookingReference
+            }
+            calUid = booking.uid
+            bookingTime = booking.startTime ?? slotIsoUtc
+            endTime = StudioTime.bookingEndFromDuration(
+                startIso: bookingTime,
+                durationMins: service.durationMins
+            ) ?? booking.endTime
         }
-
-        let bookingTime = booking.startTime ?? slotIsoUtc
-        let endTime = StudioTime.bookingEndFromDuration(
-            startIso: bookingTime,
-            durationMins: service.durationMins
-        ) ?? booking.endTime
 
         do {
             try await api.completeManualBooking(
                 ManualBookingCompletePayload(
-                    calBookingUid: booking.uid,
+                    calBookingUid: calUid,
                     clientName: clientName,
                     clientEmail: normalizedEmail,
                     clientPhone: clientPhoneDigits,
@@ -602,7 +625,8 @@ enum ManualBookingExecution {
             )
         } catch {
             throw ManualBookingExecutionError.calBookedButSyncFailed(
-                calBookingUid: booking.uid,
+                calBookingUid: calUid,
+                startIso: bookingTime,
                 underlying: error
             )
         }
@@ -611,15 +635,14 @@ enum ManualBookingExecution {
 
 enum ManualBookingExecutionError: LocalizedError {
     case missingCalBookingReference
-    case calBookedButSyncFailed(calBookingUid: String, underlying: Error)
+    case calBookedButSyncFailed(calBookingUid: String, startIso: String, underlying: Error)
 
     var errorDescription: String? {
         switch self {
         case .missingCalBookingReference:
             return "Cal.com did not return a booking reference. Try another time or reload."
-        case .calBookedButSyncFailed(let uid, let underlying):
-            let detail = (underlying as? LocalizedError)?.errorDescription ?? underlying.localizedDescription
-            return "Booked on Cal.com (\(uid)) but dashboard sync failed: \(detail)"
+        case .calBookedButSyncFailed:
+            return "This visit is already on the calendar. Tap Book appointment again to finish saving it. That will not add a second visit."
         }
     }
 }

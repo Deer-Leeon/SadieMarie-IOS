@@ -68,12 +68,9 @@ struct EditClientSheet: View {
 
                     if let phone = client.phone, !phone.isEmpty {
                         fieldBlock(title: "Phone") {
-                            CopyablePhoneButton(
-                                phone: phone,
-                                font: AdminTheme.fontAdminSans(size: 15),
-                                color: AdminTheme.stone900,
-                                icon: nil
-                            )
+                            Text(Client.displayPhone(phone))
+                                .font(AdminTheme.fontAdminSans(size: 15))
+                                .foregroundStyle(AdminTheme.stone900)
                         }
                     }
                 }

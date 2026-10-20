@@ -78,7 +78,7 @@ struct ClientRowView: View {
         }
 
         if let phone = client.phone, !phone.isEmpty {
-            CopyablePhoneButton(phone: phone)
+            metadataLine(icon: "phone", text: client.formattedPhone)
         }
     }
 
