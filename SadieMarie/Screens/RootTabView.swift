@@ -37,6 +37,7 @@ struct RootTabView: View {
     @State private var clientsViewModel = ClientsViewModel()
     @State private var websiteViewModel = WebsiteViewModel()
     @State private var servicesViewModel = ServicesViewModel()
+    @State private var showUpdateNotes = false
 
     var body: some View {
         TabView(selection: $selection) {
@@ -108,6 +109,16 @@ struct RootTabView: View {
                 selection = .bookings
             } else if pushRegistration.pendingOpenClientId != nil {
                 selection = .clients
+            }
+            if AppUpdateNotes.shouldShow {
+                showUpdateNotes = true
+            }
+        }
+        .overlay {
+            if showUpdateNotes {
+                AppUpdatePopup {
+                    showUpdateNotes = false
+                }
             }
         }
         .task(id: clerk.session?.id) {
