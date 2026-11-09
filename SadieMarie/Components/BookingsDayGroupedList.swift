@@ -1,20 +1,42 @@
 import SwiftUI
 
+@ViewBuilder
+func pinnedDaySections(
+    appointments: [Appointment],
+    newestFirst: Bool = false,
+    headerSurface: Color = AdminTheme.cream.opacity(0.95),
+    onSelectAppointment: ((Appointment) -> Void)? = nil
+) -> some View {
+    let sections = BookingDisplay.groupedByDay(appointments, newestFirst: newestFirst)
+    ForEach(sections, id: \.day) { section in
+        Section {
+            ForEach(section.appointments.filter { !$0.isAttachedExtra }) { appointment in
+                BookingCardView(appointment: appointment)
+                    .contentShape(RoundedRectangle(cornerRadius: AdminTheme.Radius.card))
+                    .onTapGesture {
+                        onSelectAppointment?(appointment)
+                    }
+            }
+        } header: {
+            BookingsDaySectionHeader(date: section.day, surface: headerSurface)
+                .padding(.top, 6)
+        }
+    }
+}
+
 /// Appointments grouped by calendar day — shared by Bookings list and client history.
 struct BookingsDayGroupedList: View {
     let appointments: [Appointment]
     var onSelectAppointment: ((Appointment) -> Void)? = nil
 
     var body: some View {
-        LazyVStack(
-            alignment: .leading,
-            spacing: AdminTheme.Spacing.cardStack,
-            pinnedViews: [.sectionHeaders]
-        ) {
+        // A lazy stack inside the profile scroll only lays out one screen,
+        // so extra appointments are clipped and cannot be scrolled to.
+        VStack(alignment: .leading, spacing: AdminTheme.Spacing.cardStack) {
             BookingsDaySectionRows(
                 appointments: appointments,
                 onSelectAppointment: onSelectAppointment,
-                usesSection: true
+                usesSection: false
             )
         }
     }
@@ -28,9 +50,11 @@ struct BookingsDaySectionRows: View {
     var headerSurface: Color = AdminTheme.cream.opacity(0.95)
     /// Sticky `Section` headers. Off for past rows so they never pin over upcoming.
     var usesSection: Bool = false
+    /// Past lists: latest day and latest time first.
+    var newestFirst: Bool = false
 
     private var sections: [(day: Date, appointments: [Appointment])] {
-        BookingDisplay.groupedByDay(appointments)
+        BookingDisplay.groupedByDay(appointments, newestFirst: newestFirst)
     }
 
     var body: some View {

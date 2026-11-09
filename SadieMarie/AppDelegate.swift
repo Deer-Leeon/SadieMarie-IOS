@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([])
         SessionKeepAlive.registerBackgroundTask()
         Self.applyLightTabBarAppearance()
         Self.applyLaunchWindowBackground()
@@ -92,6 +93,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        if response.actionIdentifier == UNNotificationDismissActionIdentifier {
+            return
+        }
+
         let userInfo = response.notification.request.content.userInfo
         await MainActor.run {
             PushRegistration.shared.handleNotificationTap(userInfo: userInfo)

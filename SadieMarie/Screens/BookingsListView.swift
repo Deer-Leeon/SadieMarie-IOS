@@ -51,7 +51,8 @@ struct BookingsListView: View {
                             BookingsDaySectionRows(
                                 appointments: pastAppointments,
                                 onSelectAppointment: showPast && !isHidingPast ? onSelectAppointment : nil,
-                                usesSection: false
+                                usesSection: false,
+                                newestFirst: true
                             )
                         }
                         .opacity(pastIsRevealed ? 1 : 0)

@@ -157,6 +157,9 @@ enum AdminTheme {
         /// `space-y-2` between cards.
         static let cardStack: CGFloat = 8
 
+        /// Floating tab bar overlap, so a scrolled list can finish above it.
+        static let tabBarClearance: CGFloat = 92
+
         /// Status pill `px-2 py-0.5`.
         static let pillHorizontal: CGFloat = 8
         static let pillVertical: CGFloat = 2

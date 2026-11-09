@@ -34,42 +34,47 @@ struct SingleDayTimelineView: View {
                     Color.clear
                         .frame(height: topGutter)
 
-                    HStack(alignment: .top, spacing: 0) {
-                        BookingsTimeLabelsColumn(hourHeight: hourHeight, isWeekStyle: false)
-                            .frame(width: timeColumnWidth)
+                    ZStack(alignment: .topLeading) {
+                        HStack(alignment: .top, spacing: 0) {
+                            BookingsTimeLabelsColumn(hourHeight: hourHeight, isWeekStyle: false)
+                                .frame(width: timeColumnWidth)
 
-                        ZStack(alignment: .topLeading) {
-                            ClosedHoursHatchBands(
-                                bands: hatchBands,
-                                hourHeight: hourHeight
-                            )
-                            .frame(height: hourBandHeight)
-                            .zIndex(0)
-                            BookingsHourlyGridBackground(hourHeight: hourHeight)
-                                .zIndex(1)
-                            hourTapRows(hourHeight: hourHeight)
+                            ZStack(alignment: .topLeading) {
+                                ClosedHoursHatchBands(
+                                    bands: hatchBands,
+                                    hourHeight: hourHeight
+                                )
                                 .frame(height: hourBandHeight)
-                                .zIndex(1)
-                            if isEmpty {
-                                emptyHint
+                                .zIndex(0)
+                                BookingsHourlyGridBackground(hourHeight: hourHeight)
+                                    .zIndex(1)
+                                hourTapRows(hourHeight: hourHeight)
                                     .frame(height: hourBandHeight)
+                                    .zIndex(1)
+                                if isEmpty {
+                                    emptyHint
+                                        .frame(height: hourBandHeight)
+                                }
+                                timeBlockPills(hourHeight: hourHeight)
+                                    .frame(height: hourBandHeight)
+                                    .zIndex(2)
+                                appointmentCards(hourHeight: hourHeight)
+                                    .frame(height: hourBandHeight)
+                                    .zIndex(3)
                             }
-                            timeBlockPills(hourHeight: hourHeight)
-                                .frame(height: hourBandHeight)
-                                .zIndex(2)
-                            appointmentCards(hourHeight: hourHeight)
-                                .frame(height: hourBandHeight)
-                                .zIndex(3)
-                            if BookingDisplay.CalendarFormatting.isToday(day, calendar: calendar) {
-                                CurrentTimeLine(hourHeight: hourHeight, calendar: calendar)
-                                    .frame(height: hourBandHeight, alignment: .top)
-                                    .zIndex(4)
-                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: gridBodyHeight, alignment: .top)
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: gridBodyHeight, alignment: .top)
+
+                        if BookingDisplay.CalendarFormatting.isToday(day, calendar: calendar) {
+                            CurrentTimeLine(hourHeight: hourHeight, calendar: calendar)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                                .allowsHitTesting(false)
+                                .zIndex(50)
+                        }
                     }
                     .frame(maxWidth: .infinity)
+                    .frame(height: gridBodyHeight, alignment: .top)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             } else {

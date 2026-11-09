@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Phone on a client's profile. A tap copies it. Do not use this anywhere else.
+/// Phone on a client's profile. The number stays visible; only the copy icon copies it.
+/// Do not use this anywhere else.
 struct CopyablePhoneButton: View {
     let phone: String
     var font: Font = AdminTheme.fontAdminSans(size: 13)
@@ -23,22 +24,38 @@ struct CopyablePhoneButton: View {
     var body: some View {
         HStack(spacing: spacing) {
             if let icon {
-                Image(systemName: didCopy ? "checkmark" : icon)
+                Image(systemName: icon)
                     .font(.system(size: iconPointSize, weight: .medium))
-                    .foregroundStyle(didCopy ? AdminTheme.confirmedText : AdminTheme.stone500)
+                    .foregroundStyle(AdminTheme.stone500)
                     .frame(width: max(14, iconPointSize + 3))
             }
-            Text(didCopy ? "Copied" : display)
+            Text(display)
                 .font(font)
-                .foregroundStyle(didCopy ? AdminTheme.confirmedText : color)
+                .foregroundStyle(color)
                 .lineLimit(1)
+            copyControl
         }
-        .contentShape(Rectangle())
-        .highPriorityGesture(TapGesture().onEnded { copy() })
-        .accessibilityAddTraits(.isButton)
+    }
+
+    private var copyControl: some View {
+        Button(action: copy) {
+            HStack(spacing: 4) {
+                Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: iconPointSize, weight: .medium))
+                if didCopy {
+                    Text("Copied")
+                        .font(AdminTheme.fontAdminSans(size: 12, weight: .medium))
+                }
+            }
+            .foregroundStyle(didCopy ? AdminTheme.confirmedText : AdminTheme.stone500)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(display.isEmpty)
         .accessibilityLabel(didCopy ? "Copied phone number" : "Copy phone number \(display)")
         .accessibilityHint("Copies the phone number")
-        .accessibilityAction(.default, copy)
     }
 
     private func copy() {

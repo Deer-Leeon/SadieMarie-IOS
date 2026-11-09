@@ -668,8 +668,13 @@ enum BookingDisplay {
         return end >= now
     }
 
-    /// Groups visible appointments by calendar day (start of day), sorted ascending.
-    static func groupedByDay(_ appointments: [Appointment]) -> [(day: Date, appointments: [Appointment])] {
+    /// Groups visible appointments by calendar day. Upcoming lists stay
+    /// oldest-to-newest. Past lists pass `newestFirst` so the latest visit
+    /// is at the top and the oldest is at the bottom.
+    static func groupedByDay(
+        _ appointments: [Appointment],
+        newestFirst: Bool = false
+    ) -> [(day: Date, appointments: [Appointment])] {
         let calendar = Calendar.current
         var buckets: [Date: [Appointment]] = [:]
 
@@ -686,10 +691,10 @@ enum BookingDisplay {
                     appointments: items.sorted {
                         let d0 = bookingDate(for: $0) ?? .distantPast
                         let d1 = bookingDate(for: $1) ?? .distantPast
-                        return d0 < d1
+                        return newestFirst ? d0 > d1 : d0 < d1
                     }
                 )
             }
-            .sorted { $0.day < $1.day }
+            .sorted { newestFirst ? $0.day > $1.day : $0.day < $1.day }
     }
 }

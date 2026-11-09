@@ -86,7 +86,6 @@ struct BookingsView: View {
                                 .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
                                 .foregroundStyle(AdminTheme.stone500)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.85)
                                 .opacity(showsRangeCaption && !rangeTitle.isEmpty ? 1 : 0)
                                 .accessibilityHidden(!showsRangeCaption || rangeTitle.isEmpty)
 
@@ -95,9 +94,8 @@ struct BookingsView: View {
                             if let weekMoneyCaption {
                                 Text(weekMoneyCaption)
                                     .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
-                                    .foregroundStyle(AdminTheme.stone900)
+                                    .foregroundStyle(AdminTheme.stone500)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
                             }
                         }
                     }

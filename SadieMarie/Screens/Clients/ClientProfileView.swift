@@ -88,7 +88,6 @@ struct ClientProfileView: View {
                         onSelectAppointment: { selectedAppointment = $0 },
                         onClose: { showPastAppointments = false }
                     )
-                    .ignoresSafeArea()
                     .transition(.opacity)
                 }
                 if showSmsHistory, let client = viewModel.client {
@@ -118,11 +117,37 @@ struct ClientProfileView: View {
                     .ignoresSafeArea()
                     .transition(.opacity)
                 }
+                if let confirm = feePassConfirm {
+                    FeePassConfirmPopup(
+                        eyebrow: confirm.kind == .lateChange ? "Late-change fee" : "No-show fee",
+                        title: feePassConfirmTitle,
+                        message: feePassConfirmMessage,
+                        confirmTitle: confirm.action == .revoke ? "Remove pass" : "Grant pass",
+                        busy: viewModel.isGrantingFeeWaive,
+                        onClose: {
+                            if !viewModel.isGrantingFeeWaive { feePassConfirm = nil }
+                        },
+                        onConfirm: {
+                            Task {
+                                let ok = confirm.action == .revoke
+                                    ? await viewModel.revokeFeeWaive(kind: confirm.kind)
+                                    : await viewModel.grantFeeWaive(kind: confirm.kind)
+                                if ok, let client = viewModel.client {
+                                    onClientUpdated?(client)
+                                }
+                                if ok { feePassConfirm = nil }
+                            }
+                        }
+                    )
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                }
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showPastAppointments)
         .animation(.easeInOut(duration: 0.2), value: showSmsHistory)
         .animation(.easeInOut(duration: 0.2), value: sendSmsKind != nil)
+        .animation(.easeInOut(duration: 0.2), value: feePassConfirm?.id)
     }
 
     private var profileChrome: some View {
@@ -242,7 +267,7 @@ struct ClientProfileView: View {
 
     private var overviewScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16, pinnedViews: [.sectionHeaders]) {
                 Text(viewModel.displayName)
                     .font(AdminTheme.fontAdminSerif(size: 28))
                     .foregroundStyle(AdminTheme.stone900)
@@ -265,6 +290,7 @@ struct ClientProfileView: View {
             .padding(.vertical, 16)
             .padding(.bottom, 32)
         }
+        .contentMargins(.bottom, AdminTheme.Spacing.tabBarClearance, for: .scrollContent)
         .fullScreenCover(isPresented: $showManualBooking) {
             if let client = viewModel.client {
                 ManualBookingWizardView(
@@ -484,43 +510,6 @@ struct ClientProfileView: View {
                     .foregroundStyle(AdminTheme.rose600)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-        }
-        .confirmationDialog(
-            feePassConfirmTitle,
-            isPresented: Binding(
-                get: { feePassConfirm != nil },
-                set: { if !$0 { feePassConfirm = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            if feePassConfirm?.action == .revoke {
-                Button("Yes, remove free pass", role: .destructive) {
-                    guard let confirm = feePassConfirm else { return }
-                    Task {
-                        let ok = await viewModel.revokeFeeWaive(kind: confirm.kind)
-                        if ok, let client = viewModel.client {
-                            onClientUpdated?(client)
-                        }
-                        feePassConfirm = nil
-                    }
-                }
-            } else {
-                Button("Yes, grant free pass") {
-                    guard let confirm = feePassConfirm else { return }
-                    Task {
-                        let ok = await viewModel.grantFeeWaive(kind: confirm.kind)
-                        if ok, let client = viewModel.client {
-                            onClientUpdated?(client)
-                        }
-                        feePassConfirm = nil
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {
-                feePassConfirm = nil
-            }
-        } message: {
-            Text(feePassConfirmMessage)
         }
     }
 
@@ -762,17 +751,10 @@ struct ClientProfileView: View {
                     feePassConfirm = FeePassConfirm(kind: kind, action: .revoke)
                 } label: {
                     Text(viewModel.isGrantingFeeWaive ? "Removing…" : "Remove free pass")
-                        .font(AdminTheme.fontAdminSans(size: 11, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(AdminTheme.rose600)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(AdminTheme.cardFill)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(AdminTheme.rose600.opacity(0.35), lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .font(AdminTheme.fontAdminSans(size: 12, weight: .regular))
+                        .foregroundStyle(AdminTheme.stone500)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.isGrantingFeeWaive)
@@ -1245,7 +1227,7 @@ struct ClientProfileView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 } else {
-                    BookingsDayGroupedList(
+                    pinnedDaySections(
                         appointments: upcomingHistory,
                         onSelectAppointment: { selectedAppointment = $0 }
                     )
@@ -1475,6 +1457,139 @@ private struct AdminSwitchToggleStyle: ToggleStyle {
             .accessibilityValue(configuration.isOn ? "On" : "Off")
             .animation(.easeInOut(duration: 0.15), value: configuration.isOn)
         }
+    }
+}
+
+/// Centered confirm for granting or removing a one-time fee pass.
+private struct FeePassConfirmPopup: View {
+    let eyebrow: String
+    let title: String
+    let message: String
+    let confirmTitle: String
+    var busy: Bool
+    var onClose: () -> Void
+    var onConfirm: () -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let maxWidth = min(geo.size.width - 40, 420)
+
+            ZStack {
+                ZStack {
+                    AdminTheme.cream.opacity(0.72)
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .environment(\.colorScheme, .light)
+                }
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if !busy { onClose() }
+                }
+                .accessibilityLabel("Dismiss free pass")
+
+                VStack(spacing: 0) {
+                    header
+                    Rectangle()
+                        .fill(AdminTheme.stone200)
+                        .frame(height: 1)
+                    Text(message)
+                        .font(AdminTheme.fontAdminSans(size: 14))
+                        .foregroundStyle(AdminTheme.stone600)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                    Rectangle()
+                        .fill(AdminTheme.stone200)
+                        .frame(height: 1)
+                    footer
+                }
+                .frame(width: maxWidth)
+                .background(AdminTheme.cardFill)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(eyebrow)
+                    .font(AdminTheme.fontAdminSans(size: 10, weight: .medium))
+                    .tracking(1.8)
+                    .foregroundStyle(AdminTheme.stone500)
+                    .textCase(.uppercase)
+                Text(title)
+                    .font(AdminTheme.fontAdminSerif(size: 22))
+                    .foregroundStyle(AdminTheme.stone900)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button {
+                if !busy { onClose() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AdminTheme.stone700)
+                    .frame(width: 28, height: 28)
+                    .background(AdminTheme.stone100)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .accessibilityLabel("Close")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Spacer()
+            Button {
+                if !busy { onClose() }
+            } label: {
+                Text("Keep")
+                    .font(AdminTheme.fontAdminSans(size: 11, weight: .medium))
+                    .tracking(1.2)
+                    .textCase(.uppercase)
+                    .foregroundStyle(AdminTheme.stone600)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color.white)
+                    .overlay(
+                        Capsule().stroke(AdminTheme.stone200, lineWidth: 1)
+                    )
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+
+            Button(action: onConfirm) {
+                HStack(spacing: 6) {
+                    if busy {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.white)
+                    }
+                    Text(busy ? "Saving…" : confirmTitle)
+                }
+                .font(AdminTheme.fontAdminSans(size: 11, weight: .medium))
+                .tracking(1.2)
+                .textCase(.uppercase)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(AdminTheme.stone900)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 }
 

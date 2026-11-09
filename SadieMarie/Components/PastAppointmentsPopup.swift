@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Centered past-history overlay. The card hugs its appointments until it
-/// reaches the screen, then the list scrolls (pinned to the most recent visit).
+/// Centered past-history overlay. The latest visit is at the top, below the bar.
 struct PastAppointmentsPopup: View {
     let appointments: [Appointment]
     var onSelectAppointment: ((Appointment) -> Void)?
@@ -10,7 +9,11 @@ struct PastAppointmentsPopup: View {
     var body: some View {
         GeometryReader { geo in
             let maxWidth = min(geo.size.width - 40, 520)
-            let maxHeight = max(geo.size.height - 48, 200)
+            // The profile already sits under the navigation bar. Drop the
+            // card a little more so the first date is fully on screen.
+            let topReserve = geo.safeAreaInsets.top + 16
+            let bottomReserve = geo.safeAreaInsets.bottom + AdminTheme.Spacing.tabBarClearance
+            let maxHeight = max(geo.size.height - topReserve - bottomReserve, 220)
 
             ZStack {
                 ZStack {
@@ -38,8 +41,11 @@ struct PastAppointmentsPopup: View {
                     )
                 }
                 .frame(width: maxWidth)
+                .frame(maxHeight: maxHeight, alignment: .top)
                 .background(AdminTheme.cardFill)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.top, topReserve)
+                .padding(.bottom, bottomReserve)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -72,81 +78,20 @@ private struct PastAppointmentsPopupList: View {
     let maxHeight: CGFloat
     var onSelectAppointment: ((Appointment) -> Void)?
 
-    @State private var contentHeight: CGFloat = 0
-    @State private var didPinToBottom = false
-
-    private var needsScroll: Bool {
-        contentHeight > maxHeight + 1
-    }
-
     var body: some View {
-        Group {
-            if needsScroll {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        listContent
-                    }
-                    .frame(height: maxHeight)
-                    .onAppear {
-                        pinToBottom(using: proxy)
-                    }
-                }
-            } else {
-                listContent
-            }
-        }
-        .onPreferenceChange(PastPopupContentHeightKey.self) { height in
-            if height > 0 {
-                contentHeight = height
-            }
-        }
-    }
-
-    private var listContent: some View {
-        VStack(alignment: .leading, spacing: AdminTheme.Spacing.cardStack) {
-            BookingsDaySectionRows(
-                appointments: appointments,
-                onSelectAppointment: onSelectAppointment,
-                headerSurface: AdminTheme.cardFill
-            )
-            Color.clear
-                .frame(height: 1)
-                .id("past-bottom")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 16)
-        .background {
-            GeometryReader { geo in
-                Color.clear.preference(
-                    key: PastPopupContentHeightKey.self,
-                    value: geo.size.height
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: AdminTheme.Spacing.cardStack, pinnedViews: [.sectionHeaders]) {
+                pinnedDaySections(
+                    appointments: appointments,
+                    newestFirst: true,
+                    headerSurface: AdminTheme.cardFill,
+                    onSelectAppointment: onSelectAppointment
                 )
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 16)
         }
-    }
-
-    private func pinToBottom(using proxy: ScrollViewProxy) {
-        guard !didPinToBottom else { return }
-        didPinToBottom = true
-        DispatchQueue.main.async {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                proxy.scrollTo("past-bottom", anchor: .bottom)
-            }
-            DispatchQueue.main.async {
-                withTransaction(transaction) {
-                    proxy.scrollTo("past-bottom", anchor: .bottom)
-                }
-            }
-        }
-    }
-}
-
-private struct PastPopupContentHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
+        .frame(maxHeight: maxHeight)
     }
 }

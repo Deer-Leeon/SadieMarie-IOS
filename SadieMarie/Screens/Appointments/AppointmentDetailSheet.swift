@@ -32,6 +32,7 @@ struct AppointmentDetailSheet: View {
     @State private var bulkAppointments: [Appointment] = []
     @State private var showBulkReschedule = false
     @State private var showBulkCancel = false
+    @State private var showBulkNoShow = false
     @State private var bulkSendSms = true
     @State private var bulkBusy = false
 
@@ -280,7 +281,23 @@ struct AppointmentDetailSheet: View {
             }
         }
         .overlay {
-            if showBulkCancel {
+            if showBulkNoShow {
+                BulkDayNoShowOverlay(
+                    services: bulkAppointments,
+                    busy: bulkBusy,
+                    onDismiss: {
+                        if !bulkBusy { showBulkNoShow = false }
+                    },
+                    onCharge: {
+                        Task { await performBulkNoShow(charge: true) }
+                    },
+                    onFlagOnly: {
+                        Task { await performBulkNoShow(charge: false) }
+                    }
+                )
+                .ignoresSafeArea()
+                .transition(.opacity)
+            } else if showBulkCancel {
                 BulkDayCancelOverlay(
                     services: bulkAppointments,
                     sendSms: $bulkSendSms,
@@ -316,7 +333,7 @@ struct AppointmentDetailSheet: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: showCancelConfirm || showBulkCancel)
+        .animation(.easeInOut(duration: 0.2), value: showCancelConfirm || showBulkCancel || showBulkNoShow)
         .alert(
             "No-show fee charged",
             isPresented: $showStatusSuccessAlert
@@ -571,6 +588,16 @@ struct AppointmentDetailSheet: View {
                         showBulkReschedule = true
                     }
                     actionButton(
+                        title: count > 0
+                            ? "No-show \(count) · \(BookingDisplay.formattedCents(bulkNoShowCents(orderedSelection)))"
+                            : "No-show selected",
+                        style: .amber,
+                        disabled: count == 0 || isBusy || bulkBusy
+                    ) {
+                        bulkAppointments = orderedSelection
+                        showBulkNoShow = true
+                    }
+                    actionButton(
                         title: count > 0 ? "Cancel \(count) · \(length)" : "Cancel selected",
                         style: .destructive,
                         disabled: count == 0 || isBusy || bulkBusy
@@ -771,6 +798,50 @@ struct AppointmentDetailSheet: View {
         liveExtras = next.extras
         statusError = nil
         extraError = nil
+    }
+
+    private func performBulkNoShow(charge: Bool) async {
+        let services = bulkAppointments
+        guard !bulkBusy, !services.isEmpty else { return }
+        bulkBusy = true
+        statusError = nil
+        defer { bulkBusy = false }
+
+        var marked = 0
+        var chargedCents = 0
+        for service in services {
+            do {
+                let response = try await AdminAPIClient.shared.updateAppointmentStatus(
+                    id: service.id,
+                    status: AppointmentStatus.noShow.rawValue,
+                    chargeNoShow: charge
+                )
+                marked += 1
+                chargedCents += response.noShowCharge?.amountCents ?? 0
+            } catch {
+                showBulkNoShow = false
+                let detail = Self.friendlyStatusError(error)
+                statusError = marked == 0
+                    ? detail
+                    : "Marked \(marked) of \(services.count) as no-show. \(detail)"
+                return
+            }
+        }
+
+        showBulkNoShow = false
+        if charge && chargedCents > 0 {
+            statusSuccessMessage = "Charged \(BookingDisplay.formattedCents(chargedCents)) for \(marked) \(marked == 1 ? "service" : "services")."
+            showStatusSuccessAlert = true
+            return
+        }
+        onMutated()
+        onDismiss()
+    }
+
+    private func bulkNoShowCents(_ services: [Appointment]) -> Int {
+        services.reduce(0) { total, service in
+            total + BookingDisplay.noShowPenaltyCents(servicePriceDollars: service.servicePrice ?? 0)
+        }
     }
 
     private func performBulkCancel() async {
@@ -1120,6 +1191,104 @@ private struct CancelAppointmentConfirmOverlay: View {
         onDismiss: {},
         onMutated: {}
     )
+}
+
+/// Confirm marking several same-day services as a no-show, and charging each one.
+private struct BulkDayNoShowOverlay: View {
+    let services: [Appointment]
+    var busy: Bool
+    var onDismiss: () -> Void
+    var onCharge: () -> Void
+    var onFlagOnly: () -> Void
+
+    private var rows: [(name: String, cents: Int)] {
+        services.map { service in
+            (
+                BookingDisplay.appointmentServiceLabel(service),
+                BookingDisplay.noShowPenaltyCents(servicePriceDollars: service.servicePrice ?? 0)
+            )
+        }
+    }
+
+    private var totalCents: Int {
+        rows.reduce(0) { $0 + $1.cents }
+    }
+
+    var body: some View {
+        ZStack {
+            AdminTheme.cream.opacity(0.72)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    if !busy { onDismiss() }
+                }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Mark these as no-show?")
+                    .font(AdminTheme.fontAdminSerif(size: 22))
+                    .foregroundStyle(AdminTheme.stone900)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        HStack {
+                            Text(row.name)
+                                .font(AdminTheme.fontAdminSans(size: 14))
+                                .foregroundStyle(AdminTheme.stone900)
+                            Spacer(minLength: 8)
+                            Text(BookingDisplay.formattedCents(row.cents))
+                                .font(AdminTheme.fontAdminSans(size: 14))
+                                .foregroundStyle(AdminTheme.stone700)
+                        }
+                    }
+                    HStack {
+                        Text("Total")
+                            .font(AdminTheme.fontAdminSans(size: 14, weight: .semibold))
+                        Spacer(minLength: 8)
+                        Text(BookingDisplay.formattedCents(totalCents))
+                            .font(AdminTheme.fontAdminSans(size: 14, weight: .semibold))
+                    }
+                    .padding(.top, 4)
+                }
+                Text("Charging takes 100% of each service on the card saved at checkout. No charge still counts each one as a no-show.")
+                    .font(AdminTheme.fontAdminSans(size: 12))
+                    .foregroundStyle(AdminTheme.stone500)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 8) {
+                    Button(action: onCharge) {
+                        Text(busy ? "Saving…" : "Charge \(BookingDisplay.formattedCents(totalCents)) & mark no-show")
+                            .font(AdminTheme.fontAdminSans(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(AdminTheme.stone900)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy || totalCents <= 0)
+                    Button(action: onFlagOnly) {
+                        Text("Mark no-show · no charge")
+                            .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
+                            .foregroundStyle(AdminTheme.stone900)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(AdminTheme.cardFill)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(AdminTheme.stone200, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                    Button("Keep", action: onDismiss)
+                        .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
+                        .foregroundStyle(AdminTheme.stone600)
+                        .disabled(busy)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 420)
+            .background(AdminTheme.cardFill)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 20)
+        }
+    }
 }
 
 /// Confirm canceling several same-day services, and show the text that will name them.

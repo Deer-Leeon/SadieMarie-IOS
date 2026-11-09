@@ -254,12 +254,31 @@ final class WebsiteViewModel {
         case .notFound:
             return "Website API returned not found. Confirm `/api/admin/website/settings` is deployed."
         case .server(let status, let body):
-            if let body, !body.isEmpty {
-                return "Server error (\(status)): \(body)"
-            }
-            return "Server error (\(status)). Please try again."
+            return friendlyServerMessage(status: status, body: body)
         case .invalidEndpoint, .invalidResponse, .unknown:
             return error.localizedDescription
         }
+    }
+
+    /// The upload route should answer with a short JSON error. A Next.js
+    /// HTML error page used to fill the whole Website tab.
+    private func friendlyServerMessage(status: Int, body: String?) -> String {
+        let fallback = "The photo didn’t save. The server returned an error."
+        guard let body else { return fallback }
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return fallback }
+        let looksLikeHTML = trimmed.contains("<html") || trimmed.contains("<!DOCTYPE") || trimmed.contains("<!doctype")
+        if looksLikeHTML || trimmed.count > 280 {
+            AppLogger.syncError("Website server \(status): \(trimmed.prefix(800))")
+            return fallback
+        }
+        if let data = trimmed.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let detail = (json["message"] as? String) ?? (json["error"] as? String)
+            if let detail, !detail.isEmpty {
+                return "The photo didn’t save. \(detail)"
+            }
+        }
+        return "The photo didn’t save. \(trimmed)"
     }
 }

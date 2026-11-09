@@ -2,9 +2,20 @@ import CoreGraphics
 import UIKit
 
 enum WebsiteImageProcessing {
+    /// Longest edge of a cropped upload, in pixels. Keeps iPhone photos
+    /// under the server's 4.5MB function limit.
+    private static let maxPixelEdge: CGFloat = 2400
+    private static let maxJPEGBytes = 3_500_000
 
     static func jpegData(from image: UIImage, quality: CGFloat = 0.88) -> Data? {
-        image.jpegData(compressionQuality: quality)
+        let bounded = image.bounded(maxPixelEdge: maxPixelEdge)
+        var q = quality
+        var data = bounded.jpegData(compressionQuality: q)
+        while let current = data, current.count > maxJPEGBytes, q > 0.5 {
+            q -= 0.12
+            data = bounded.jpegData(compressionQuality: q)
+        }
+        return data
     }
 
     /// Renders the visible region inside an aspect-ratio crop frame.
@@ -34,7 +45,11 @@ enum WebsiteImageProcessing {
         cropSize: CGSize
     ) -> UIImage {
         let normalized = image.normalizedOrientation()
-        let renderer = UIGraphicsImageRenderer(size: cropSize)
+        let longest = max(cropSize.width, cropSize.height)
+        let pixelScale = min(3, maxPixelEdge / max(longest, 1))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = pixelScale
+        let renderer = UIGraphicsImageRenderer(size: cropSize, format: format)
         return renderer.image { context in
             context.cgContext.translateBy(x: cropSize.width / 2 + offset.width, y: cropSize.height / 2 + offset.height)
             context.cgContext.scaleBy(x: scale, y: scale)
@@ -80,6 +95,20 @@ enum WebsiteImageProcessing {
 }
 
 private extension UIImage {
+    func bounded(maxPixelEdge: CGFloat) -> UIImage {
+        let pixelWidth = size.width * scale
+        let pixelHeight = size.height * scale
+        let longest = max(pixelWidth, pixelHeight)
+        guard longest > maxPixelEdge, longest > 0 else { return self }
+        let ratio = maxPixelEdge / longest
+        let target = CGSize(width: pixelWidth * ratio, height: pixelHeight * ratio)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+
     func normalizedOrientation() -> UIImage {
         guard imageOrientation != .up else { return self }
         let format = UIGraphicsImageRendererFormat.default()
