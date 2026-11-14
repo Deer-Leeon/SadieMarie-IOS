@@ -14,7 +14,6 @@ struct SettingsView: View {
     @State private var isSigningOut = false
     @State private var showingSignOutConfirmation = false
     @State private var signOutErrorMessage: String?
-    @State private var showUpdates = false
 
     private var emailLabel: String {
         clerk.user?.primaryEmailAddress?.emailAddress ?? "—"
@@ -37,16 +36,16 @@ struct SettingsView: View {
                     }
                 }
 
-                Section {
-                    Button {
-                        showUpdates = true
+                Section("Update history") {
+                    NavigationLink {
+                        UpdateHistoryView()
                     } label: {
                         HStack {
                             Text("Updates")
                                 .foregroundStyle(AdminTheme.stone900)
                             Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
+                            Text(AppUpdateNotes.history.first?.version ?? "")
+                                .font(AdminTheme.fontAdminSans(size: 15))
                                 .foregroundStyle(AdminTheme.stone500)
                         }
                     }
@@ -101,13 +100,6 @@ struct SettingsView: View {
                 Button("OK") { signOutErrorMessage = nil }
             } message: { message in
                 Text(message)
-            }
-        }
-        .overlay {
-            if showUpdates {
-                AppUpdatePopup {
-                    showUpdates = false
-                }
             }
         }
     }

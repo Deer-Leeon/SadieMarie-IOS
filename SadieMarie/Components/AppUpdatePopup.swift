@@ -10,45 +10,76 @@ enum AppUpdateNotes {
         var details: [String] = []
     }
 
-    /// Edit these bullets when shipping the next build. The card shows them
-    /// once, then stays quiet until the version or build number changes.
-    static let bullets: [Bullet] = [
-        Bullet(
-            id: "texts",
-            text: "Future booking texts name every service when several are booked together.",
-            details: [
-                "Samantha Lee booked a lash set, brow shape, and lip/chin wax. The text only named the lash set, so a visit like that will list all three and say to arrive at 12:00pm.",
-                "Nothing was changed in Samantha Lee’s texts, and no additional texts were sent to her.",
+    struct Release: Identifiable {
+        let version: String
+        let bullets: [Bullet]
+        var id: String { version }
+    }
+
+    /// Newest first. The one-time card shows the first release.
+    /// History shows the releases after that. Right now that is only 2.1.16.
+    static let releases: [Release] = [
+        Release(
+            version: "2.1.17",
+            bullets: [
+                Bullet(
+                    id: "visit",
+                    text: "A visit is one list. Each service shows its own time, length, price, and Unpaid or Paid.",
+                    details: [
+                        "Before, both services showed the whole chair, 12:30–3:15pm. The chair is still 12:30–3:15pm. Georgia’s lash lift is now 12:30–1:45pm, and the lamination is 1:45–3:15pm.",
+                        "Before, only the extra said Unpaid. Now the lash lift and the lamination each say Unpaid or Paid.",
+                        "Before, the charge counted $70 and $70 on top of the combined price, so it showed $210. The charge is $140.",
+                        "Chair time changes with − 15 min and + 15 min. Before, those controls were only a plus and a minus.",
+                    ]
+                ),
             ]
         ),
-        Bullet(
-            id: "copy",
-            text: "Copy a phone number from the icon beside it."
-        ),
-        Bullet(
-            id: "again",
-            text: "This card shows once after an update. Open it again from the gear at the top right of the calendar, then Updates."
+        Release(
+            version: "2.1.16",
+            bullets: [
+                Bullet(
+                    id: "texts",
+                    text: "Future booking texts name every service when several are booked together.",
+                    details: [
+                        "Samantha Lee booked a lash set, brow shape, and lip/chin wax. The text only named the lash set, so a visit like that will list all three and say to arrive at 12:00pm.",
+                        "Nothing was changed in Samantha Lee’s texts, and no additional texts were sent to her.",
+                    ]
+                ),
+                Bullet(
+                    id: "copy",
+                    text: "Copy a phone number from the icon beside it."
+                ),
+                Bullet(
+                    id: "again",
+                    text: "This card shows once after an update. Open it again from the gear at the top right of the calendar, then Updates."
+                ),
+            ]
         ),
     ]
 
-    static var currentVersion: String {
-        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let version = short.trimmingCharacters(in: .whitespacesAndNewlines)
-        let number = build.trimmingCharacters(in: .whitespacesAndNewlines)
-        if version.isEmpty { return number }
-        if number.isEmpty { return version }
-        return "\(version) (\(number))"
+    /// Prior releases only. The current card is not repeated here.
+    static var history: [Release] { Array(releases.dropFirst()) }
+
+    static var latest: Release? { releases.first }
+
+    static var bullets: [Bullet] { latest?.bullets ?? [] }
+
+    /// Short version on the card. Falls back to the newest written note.
+    static var displayVersion: String {
+        let short = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !short.isEmpty { return short }
+        return latest?.version ?? ""
     }
 
     static var shouldShow: Bool {
-        guard !bullets.isEmpty, !currentVersion.isEmpty else { return false }
-        return UserDefaults.standard.string(forKey: seenKey) != currentVersion
+        guard !bullets.isEmpty, !displayVersion.isEmpty else { return false }
+        return UserDefaults.standard.string(forKey: seenKey) != displayVersion
     }
 
     static func markSeen() {
-        guard !currentVersion.isEmpty else { return }
-        UserDefaults.standard.set(currentVersion, forKey: seenKey)
+        guard !displayVersion.isEmpty else { return }
+        UserDefaults.standard.set(displayVersion, forKey: seenKey)
     }
 }
 
@@ -146,7 +177,7 @@ struct AppUpdatePopup: View {
 
     private var footer: some View {
         ZStack {
-            Text("2.1.16")
+            Text(AppUpdateNotes.displayVersion)
                 .font(AdminTheme.fontAdminSans(size: 13))
                 .foregroundStyle(AdminTheme.stone500)
                 .frame(maxWidth: .infinity)
@@ -173,5 +204,43 @@ struct AppUpdatePopup: View {
     private func dismiss() {
         AppUpdateNotes.markSeen()
         onClose()
+    }
+}
+
+/// Full note list, newest version first. Opened from Settings.
+struct UpdateHistoryView: View {
+    var body: some View {
+        List {
+            ForEach(AppUpdateNotes.history) { release in
+                Section {
+                    ForEach(release.bullets) { bullet in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(bullet.text)
+                                .font(AdminTheme.fontAdminSans(size: 15))
+                                .foregroundStyle(AdminTheme.stone900)
+                                .fixedSize(horizontal: false, vertical: true)
+                            ForEach(bullet.details, id: \.self) { detail in
+                                Text(detail)
+                                    .font(AdminTheme.fontAdminSans(size: 13))
+                                    .foregroundStyle(AdminTheme.stone600)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.leading, 12)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } header: {
+                    Text(release.version)
+                        .font(AdminTheme.fontAdminSerif(size: 20))
+                        .foregroundStyle(AdminTheme.stone900)
+                        .textCase(nil)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(AdminTheme.cream)
+        .navigationTitle("Update history")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

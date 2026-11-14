@@ -68,6 +68,22 @@ struct AppointmentDetailSheet: View {
         SameDayClientVisits.list(anchored: current, among: knownAppointments)
     }
 
+    /// The chair appointment, even when an extra row is the one open.
+    private var visitParent: Appointment {
+        if let parentId = current.attachedToAppointmentId, !parentId.isEmpty,
+           let parent = dayServices.first(where: { $0.id == parentId }) {
+            return parent
+        }
+        return current
+    }
+
+    private var visitExtras: [Appointment] {
+        if current.id == visitParent.id {
+            return liveExtras
+        }
+        return dayServices.filter { $0.attachedToAppointmentId == visitParent.id }
+    }
+
     private var orderedSelection: [Appointment] {
         SameDayClientVisits.ordered(dayServices, selectedIds: selectedDayIds)
     }
@@ -140,14 +156,13 @@ struct AppointmentDetailSheet: View {
                     clientCard
                     timeCard
                     serviceCard
-                    if !isReadOnly || !liveExtras.isEmpty {
+                    if !isReadOnly || !visitExtras.isEmpty {
                         VisitExtrasCard(
-                            extras: liveExtras,
-                            chairMins: ChairDuration.displayedMinutes(for: liveAppointment),
-                            catalogueMins: liveAppointment.catalogueDurationMins,
-                            parentLabel: BookingDisplay.appointmentServiceLabel(liveAppointment),
-                            timeRangeLabel: BookingDisplay.formattedDetailTimeRange(for: liveAppointment),
-                            canEdit: !isReadOnly && BookingDisplay.isConfirmed(liveAppointment),
+                            parent: visitParent,
+                            extras: visitExtras,
+                            chairMins: ChairDuration.displayedMinutes(for: visitParent),
+                            timeRangeLabel: BookingDisplay.formattedDetailTimeRange(for: visitParent),
+                            canEdit: !isReadOnly && BookingDisplay.isConfirmed(visitParent),
                             isBusy: extraBusy || isBusy,
                             errorMessage: extraError,
                             onAdd: { showExtraPicker = true },
@@ -508,7 +523,7 @@ struct AppointmentDetailSheet: View {
                         .font(AdminTheme.fontAdminSerif(size: 17))
                         .foregroundStyle(AdminTheme.stone900)
                         .multilineTextAlignment(.leading)
-                    Text(BookingDisplay.formattedDetailTimeRange(for: service))
+                    Text(SameDayClientVisits.detailTimeRange(for: service, among: dayServices))
                         .font(AdminTheme.fontAdminSans(size: 12))
                         .foregroundStyle(AdminTheme.stone500)
                 }

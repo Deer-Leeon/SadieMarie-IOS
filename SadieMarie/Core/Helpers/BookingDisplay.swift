@@ -436,7 +436,11 @@ enum BookingDisplay {
               let end = iso8601Date(from: endISO) else {
             return startText
         }
-        return "\(startText) – \(detailTimeFormatter.string(from: end))"
+        return formattedDetailClockRange(from: start, to: end)
+    }
+
+    static func formattedDetailClockRange(from start: Date, to end: Date) -> String {
+        "\(detailTimeFormatter.string(from: start)) – \(detailTimeFormatter.string(from: end))"
     }
 
     static func formattedPrice(_ price: Double?) -> String? {

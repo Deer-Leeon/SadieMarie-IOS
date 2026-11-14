@@ -64,6 +64,48 @@ enum SameDayClientVisits {
         return prices.reduce(0, +)
     }
 
+    /// Clock slice for one service inside a shared chair block.
+    /// A lone service keeps its stored start and end. Extras share that
+    /// stored window, so a visit with add-ons is split by catalogue length.
+    static func detailTimeRange(
+        for service: Appointment,
+        among services: [Appointment]
+    ) -> String {
+        let group = services.filter { visitKey($0) == visitKey(service) }
+        guard group.count > 1 else {
+            return BookingDisplay.formattedDetailTimeRange(for: service)
+        }
+        let ordered = group.sorted { a, b in
+            let aIsParent = (a.attachedToAppointmentId ?? "").isEmpty
+            let bIsParent = (b.attachedToAppointmentId ?? "").isEmpty
+            if aIsParent != bIsParent { return aIsParent }
+            return a.id < b.id
+        }
+        let starts = ordered.compactMap {
+            $0.bookingTime.flatMap(BookingDisplay.iso8601Date(from:))
+        }
+        guard let visitStart = starts.min() else {
+            return BookingDisplay.formattedDetailTimeRange(for: service)
+        }
+        var cursor = visitStart
+        for item in ordered {
+            let minutes = max(ownMinutes(item), 1)
+            let end = cursor.addingTimeInterval(TimeInterval(minutes * 60))
+            if item.id == service.id {
+                return BookingDisplay.formattedDetailClockRange(from: cursor, to: end)
+            }
+            cursor = end
+        }
+        return BookingDisplay.formattedDetailTimeRange(for: service)
+    }
+
+    private static func visitKey(_ appointment: Appointment) -> String {
+        if let parent = appointment.attachedToAppointmentId, !parent.isEmpty {
+            return parent
+        }
+        return appointment.id
+    }
+
     /// "Color, then Gloss" in the order given.
     static func thenLine(_ names: [String]) -> String {
         let clean = names
