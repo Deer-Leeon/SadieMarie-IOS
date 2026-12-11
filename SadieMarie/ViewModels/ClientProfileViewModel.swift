@@ -449,6 +449,52 @@ final class ClientProfileViewModel {
         }
     }
 
+    func applyClientNoShowFlag(phone: String?, email: String?, flag: Bool) {
+        guard clientMatches(phone: phone, email: email) else { return }
+        history = history.map { $0.withClientNoShowFlag(flag) }
+        if let current = client {
+            client = current.withNoShowFlag(flag)
+        }
+        crmStats = ClientHistoryCrmStats(
+            totalBookings: crmStats.totalBookings,
+            lifetimeValue: crmStats.lifetimeValue,
+            hasVaultedCard: crmStats.hasVaultedCard,
+            riskFlag: crmStats.riskFlag,
+            lastBookedAt: crmStats.lastBookedAt,
+            strikeCount: crmStats.strikeCount,
+            noShowCount: crmStats.noShowCount,
+            noShowAdminCount: crmStats.noShowAdminCount,
+            noShowAutoCancelCount: crmStats.noShowAutoCancelCount,
+            noShowAutoRescheduleCount: crmStats.noShowAutoRescheduleCount,
+            lateChangeCount: crmStats.lateChangeCount,
+            lateChangeCancelCount: crmStats.lateChangeCancelCount,
+            lateChangeRescheduleCount: crmStats.lateChangeRescheduleCount,
+            noShowFlag: flag,
+            noShowWaiveNext: crmStats.noShowWaiveNext,
+            lateChangeWaiveNext: crmStats.lateChangeWaiveNext
+        )
+    }
+
+    private func clientMatches(phone: String?, email: String?) -> Bool {
+        guard let client else { return false }
+        let clientDigits = (client.phone ?? "").filter(\.isNumber)
+        let patchDigits = (phone ?? "").filter(\.isNumber)
+        if !clientDigits.isEmpty, !patchDigits.isEmpty,
+           clientDigits == patchDigits
+            || clientDigits.hasSuffix(patchDigits)
+            || patchDigits.hasSuffix(clientDigits)
+        {
+            return true
+        }
+        let clientEmail = (client.email ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let patchEmail = (email ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return !clientEmail.isEmpty && clientEmail == patchEmail
+    }
+
     func applyPayment(appointmentId: String, payment: AppointmentPaymentSummary?) {
         applyPayment(appointmentIds: [appointmentId], payment: payment)
     }

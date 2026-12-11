@@ -132,6 +132,39 @@ struct Client: Identifiable, Hashable, Equatable, Sendable {
         self.reviewRequestLastSentAt = reviewRequestLastSentAt
     }
 
+    func withNoShowFlag(_ flag: Bool) -> Client {
+        Client(
+            id: id,
+            firstName: firstName,
+            lastName: lastName,
+            email: email,
+            phone: phone,
+            riskFlag: riskFlag,
+            hasVaultedCard: hasVaultedCard,
+            lastBookingAt: lastBookingAt,
+            stats: stats,
+            strikeCount: strikeCount,
+            noShowCount: noShowCount,
+            noShowAdminCount: noShowAdminCount,
+            noShowAutoCancelCount: noShowAutoCancelCount,
+            noShowAutoRescheduleCount: noShowAutoRescheduleCount,
+            lateChangeCount: lateChangeCount,
+            lateChangeCancelCount: lateChangeCancelCount,
+            lateChangeRescheduleCount: lateChangeRescheduleCount,
+            noShowFlag: flag,
+            noShowWaiveNext: noShowWaiveNext,
+            lateChangeWaiveNext: lateChangeWaiveNext,
+            hasConsented: hasConsented,
+            consentFormUrl: consentFormUrl,
+            consentTechnicianReviewedAt: consentTechnicianReviewedAt,
+            reviewRequestPending: reviewRequestPending,
+            googleReviewNoted: googleReviewNoted,
+            googleReviewStars: googleReviewStars,
+            googleReviewNotedAt: googleReviewNotedAt,
+            reviewRequestLastSentAt: reviewRequestLastSentAt
+        )
+    }
+
     func withReviewFlags(
         pending: Bool? = nil,
         stars: Int? = nil,
@@ -213,6 +246,25 @@ struct Client: Identifiable, Hashable, Equatable, Sendable {
         case googleReviewStars
         case googleReviewNotedAt
         case reviewRequestLastSentAt
+    }
+
+    func matchesContact(phone: String?, email: String?) -> Bool {
+        let clientDigits = (self.phone ?? "").filter(\.isNumber)
+        let otherDigits = (phone ?? "").filter(\.isNumber)
+        if !clientDigits.isEmpty, !otherDigits.isEmpty,
+           clientDigits == otherDigits
+            || clientDigits.hasSuffix(otherDigits)
+            || otherDigits.hasSuffix(clientDigits)
+        {
+            return true
+        }
+        let clientEmail = (self.email ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let otherEmail = (email ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return !clientEmail.isEmpty && clientEmail == otherEmail
     }
 
     var displayName: String {

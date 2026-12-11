@@ -357,7 +357,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2630;
-				LastUpgradeCheck = 2630;
+				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					73358C812F8ECC5800DFA772 = {
 						CreatedOnToolsVersion = 26.3;
@@ -509,7 +509,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = SadieMarieWidgetsExtensionDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 64;
 				DEVELOPMENT_TEAM = F54JWSP8S3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SadieMarieWidgets/Info.plist;
@@ -521,7 +521,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.1.17;
+				MARKETING_VERSION = 2.1.18;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lj-buchmiller.SadieMarie.dev.SadieMarieWidgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -540,7 +540,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = SadieMarieWidgetsExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 64;
 				DEVELOPMENT_TEAM = F54JWSP8S3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SadieMarieWidgets/Info.plist;
@@ -552,7 +552,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.1.17;
+				MARKETING_VERSION = 2.1.18;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lj-buchmiller.SadieMarie.SadieMarieWidgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -570,7 +570,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SadieMarieNotificationsExtensionDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 64;
 				DEVELOPMENT_TEAM = F54JWSP8S3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SadieMarieNotifications/Info.plist;
@@ -582,7 +582,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.1.17;
+				MARKETING_VERSION = 2.1.18;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lj-buchmiller.SadieMarie.dev.SadieMarieNotifications";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -600,7 +600,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SadieMarieNotificationsExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 64;
 				DEVELOPMENT_TEAM = F54JWSP8S3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SadieMarieNotifications/Info.plist;
@@ -612,7 +612,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.1.17;
+				MARKETING_VERSION = 2.1.18;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lj-buchmiller.SadieMarie.SadieMarieNotifications";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -685,6 +685,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -743,6 +744,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
 			};
@@ -756,7 +758,7 @@
 				CODE_SIGN_ENTITLEMENTS = SadieMarie/SadieMarie.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 64;
 				DEVELOPMENT_TEAM = F54JWSP8S3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -774,7 +776,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.1.17;
+				MARKETING_VERSION = 2.1.18;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lj-buchmiller.SadieMarie.dev";
 				PRODUCT_MODULE_NAME = SadieMarie;
 				PRODUCT_NAME = SadieMarie;
@@ -797,7 +799,7 @@
 				CODE_SIGN_ENTITLEMENTS = SadieMarie/SadieMarieRelease.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 64;
 				DEVELOPMENT_TEAM = F54JWSP8S3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -815,7 +817,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.1.17;
+				MARKETING_VERSION = 2.1.18;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lj-buchmiller.SadieMarie";
 				PRODUCT_MODULE_NAME = SadieMarie;
 				PRODUCT_NAME = SadieMarie;

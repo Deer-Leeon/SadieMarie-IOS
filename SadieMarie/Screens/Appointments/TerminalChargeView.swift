@@ -12,6 +12,7 @@ struct TerminalChargeView: View {
     var onPaymentChanged: (AppointmentPaymentSummary?, [String]) -> Void
     var onClose: () -> Void
 
+    @Environment(AppState.self) private var appState
     @State private var payment: AppointmentPaymentSummary?
     @State private var reader: TerminalReaderSummary?
     @State private var errorMessage: String?
@@ -21,6 +22,7 @@ struct TerminalChargeView: View {
     @State private var customDollars: String
     @State private var siblings: [SameDayUnsettledVisit] = []
     @State private var selectedExtraIds: Set<String> = []
+    @State private var didClearNoShowFlag = false
     @FocusState private var customAmountFocused: Bool
 
     init(
@@ -686,6 +688,14 @@ struct TerminalChargeView: View {
 
     private func apply(_ response: TerminalPaymentAPIResponse) {
         reader = response.reader ?? reader
+        if response.clientNoShowFlag == false, !didClearNoShowFlag {
+            didClearNoShowFlag = true
+            appState.noteClientNoShowFlag(
+                phone: appointment.clientPhone,
+                email: appointment.clientEmail,
+                flag: false
+            )
+        }
         if let updated = response.payment {
             payment = updated
             let ids = updated.status == .succeeded ? relatedIds : [chargeId]

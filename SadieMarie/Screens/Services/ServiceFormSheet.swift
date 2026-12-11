@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum ServiceFormMode: Identifiable, Hashable {
     case create
@@ -27,6 +28,7 @@ struct ServiceFormDraft: Equatable {
     var length: String = ""
     var isGroup: Bool = false
     var parentId: String = ""
+    var color: String = ""
 
     init() {}
 
@@ -40,6 +42,35 @@ struct ServiceFormDraft: Equatable {
         length = service.durationMins.map(String.init) ?? ""
         isGroup = service.isGroup
         parentId = service.parentId.map(String.init) ?? ""
+        color = service.color ?? ""
+    }
+}
+
+enum ServiceFormColor {
+    /// Neutral stone shown in the picker when no colour is saved.
+    static let emptySwatch = Color(red: 168 / 255, green: 162 / 255, blue: 158 / 255)
+
+    /// `#RRGGBB`, or nil when the text is empty or not a 6-digit hex.
+    static func canonical(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("#") { trimmed.removeFirst() }
+        guard trimmed.count == 6, trimmed.allSatisfy(\.isHexDigit) else { return nil }
+        return "#" + trimmed.uppercased()
+    }
+
+    static func hex(from color: Color) -> String? {
+        let ui = UIColor(color)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        return String(
+            format: "#%02X%02X%02X",
+            Int((r * 255).rounded()),
+            Int((g * 255).rounded()),
+            Int((b * 255).rounded())
+        )
     }
 }
 
@@ -55,6 +86,8 @@ struct ServiceFormSheet: View {
 
     @State private var draft = ServiceFormDraft()
     @State private var validationMessage: String?
+    @State private var pickerColor = ServiceFormColor.emptySwatch
+    @State private var syncingPicker = false
 
     private var isEditing: Bool {
         if case .edit = mode { return true }
@@ -157,6 +190,8 @@ struct ServiceFormSheet: View {
                             }
                         }
                     }
+
+                    colorField
                 }
                 .padding(AdminTheme.Spacing.listHorizontal)
                 .padding(.vertical, 14)
@@ -188,6 +223,24 @@ struct ServiceFormSheet: View {
                     draft = ServiceFormDraft()
                 case .edit(let service):
                     draft = ServiceFormDraft(service: service)
+                }
+                applyPicker(from: draft.color, force: true)
+            }
+            .onChange(of: draft.color) { _, raw in
+                applyPicker(from: raw, force: false)
+            }
+            .onChange(of: pickerColor) { _, color in
+                if syncingPicker {
+                    syncingPicker = false
+                    return
+                }
+                if let hex = ServiceFormColor.hex(from: color) {
+                    let emptyHex = ServiceFormColor.hex(from: ServiceFormColor.emptySwatch)
+                    if draft.color.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       hex == emptyHex {
+                        return
+                    }
+                    draft.color = hex
                 }
             }
         }
@@ -264,10 +317,62 @@ struct ServiceFormSheet: View {
                     category: payload.category,
                     isGroup: payload.isGroup,
                     parentId: payload.parentId,
-                    color: service.color
+                    color: payload.color
                 )
             )
         }
+    }
+
+    private var colorField: some View {
+        let canonical = ServiceFormColor.canonical(draft.color)
+        return fieldBlock(title: "Calendar colour") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    ColorPicker("Calendar colour", selection: $pickerColor, supportsOpacity: false)
+                        .labelsHidden()
+                        .frame(width: 36, height: 36)
+                    TextField("#FE036A", text: $draft.color)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                    if !draft.color.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button("Clear") {
+                            draft.color = ""
+                            syncingPicker = true
+                            pickerColor = ServiceFormColor.emptySwatch
+                        }
+                        .font(AdminTheme.fontAdminSans(size: 12, weight: .medium))
+                        .foregroundStyle(AdminTheme.stone600)
+                    }
+                }
+                if let canonical, let fill = Color(adminHex: canonical) {
+                    Text("Preview")
+                        .font(AdminTheme.fontAdminSans(size: 12, weight: .medium))
+                        .foregroundStyle(
+                            ServiceColorContrast.usesBlackText(hex: canonical)
+                                ? Color.black
+                                : Color.white
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(fill)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+    }
+
+    private func applyPicker(from raw: String, force: Bool) {
+        guard let hex = ServiceFormColor.canonical(raw),
+              let next = Color(adminHex: hex) else {
+            if force {
+                syncingPicker = true
+                pickerColor = ServiceFormColor.emptySwatch
+            }
+            return
+        }
+        if !force, ServiceFormColor.hex(from: pickerColor) == hex { return }
+        syncingPicker = true
+        pickerColor = next
     }
 
     private func buildPayload() -> CreateServicePayload? {
@@ -303,6 +408,11 @@ struct ServiceFormSheet: View {
             return nil
         }
 
+        let color = resolvedColor()
+        if color == .invalid {
+            return nil
+        }
+
         return CreateServicePayload(
             title: title,
             description: description,
@@ -311,7 +421,29 @@ struct ServiceFormSheet: View {
             category: category,
             isGroup: draft.isGroup,
             parentId: draft.isGroup ? nil : parentId,
-            color: editingService?.color
+            color: color.value
         )
+    }
+
+    private func resolvedColor() -> ColorParse {
+        let trimmed = draft.color.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return .empty }
+        guard let canonical = ServiceFormColor.canonical(trimmed) else {
+            validationMessage =
+                "Field \"color\" must be a hex colour in the form \"#RRGGBB\" (got \"\(trimmed)\")."
+            return .invalid
+        }
+        return .value(canonical)
+    }
+}
+
+private enum ColorParse {
+    case empty
+    case invalid
+    case value(String)
+
+    var value: String? {
+        if case .value(let hex) = self { return hex }
+        return nil
     }
 }

@@ -369,7 +369,8 @@ final class ManualBookingViewModel {
 
     var slotsForSelectedDay: [String] {
         guard let selectedDate, availableDates.contains(selectedDate) else { return [] }
-        return monthSlots[selectedDate] ?? []
+        var seen = Set<String>()
+        return (monthSlots[selectedDate] ?? []).filter { seen.insert($0).inserted }
     }
 
     /// True while the visible month is fetching and we don't yet have a selected day.

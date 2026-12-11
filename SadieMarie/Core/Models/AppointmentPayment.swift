@@ -56,6 +56,7 @@ struct TerminalReaderSummary: Codable, Hashable, Sendable {
 struct TerminalPaymentAPIResponse: Codable, Hashable, Sendable {
     let payment: AppointmentPaymentSummary?
     let reader: TerminalReaderSummary?
+    let clientNoShowFlag: Bool?
     let error: String?
     let message: String?
 }
@@ -63,6 +64,7 @@ struct TerminalPaymentAPIResponse: Codable, Hashable, Sendable {
 struct SettlementAPIResponse: Codable, Hashable, Sendable {
     let payment: AppointmentPaymentSummary?
     let payments: [AppointmentPaymentSummary]?
+    let clientNoShowFlag: Bool?
     let error: String?
     let message: String?
 }
@@ -75,7 +77,8 @@ enum AppointmentSettlementMethod: String, Codable, Hashable, Sendable {
 struct SettlementRequest: Encodable, Sendable {
     let method: AppointmentSettlementMethod
     let note: String?
-    var additionalAppointmentIds: [String]?
+    var additionalAppointmentIds: [String]? = nil
+    var tipAmountCents: Int? = nil
 
     func encodedJSON() throws -> Data {
         try AdminRequestEncoder.encode(self)

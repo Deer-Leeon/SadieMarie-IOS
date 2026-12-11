@@ -82,11 +82,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        // A banner iOS is reviving after a swipe is already seconds old.
+        // A push that just arrived is not. Refuse the old one.
+        if Date().timeIntervalSince(notification.date) > 15 {
+            center.removeDeliveredNotifications(
+                withIdentifiers: [notification.request.identifier]
+            )
+            return []
+        }
+        // Drop every older delivered alert before this banner appears.
+        // Otherwise iOS keeps them in one stack and reveals the next
+        // one as soon as this banner is swiped away.
+        await Self.dropQueuedNotifications(in: center, except: notification.request.identifier)
         let userInfo = notification.request.content.userInfo
         await MainActor.run {
             PushRegistration.shared.handleIncomingBookingPush(userInfo: userInfo)
         }
-        return [.banner, .sound, .badge]
+        return [.banner, .sound]
     }
 
     func userNotificationCenter(
@@ -94,6 +106,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse
     ) async {
         if response.actionIdentifier == UNNotificationDismissActionIdentifier {
+            // Remove this alert and anything older still in the stack.
+            // A newer alert that arrived after it is left alone.
+            let cutoff = response.notification.date
+            let dismissedId = response.notification.request.identifier
+            let delivered = await center.deliveredNotifications()
+            let stale = delivered.filter {
+                $0.request.identifier == dismissedId || $0.date <= cutoff
+            }.map(\.request.identifier)
+            if !stale.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: stale)
+            }
             return
         }
 
@@ -103,8 +126,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// `content-available` wake so the calendar can refetch while the app
-    /// is backgrounded. Also refreshes the Clerk session + APNs token.
+    /// Remove every delivered alert except the one about to be shown.
+    private static func dropQueuedNotifications(
+        in center: UNUserNotificationCenter,
+        except identifier: String
+    ) async {
+        let delivered = await center.deliveredNotifications()
+        let staleDelivered = delivered.map(\.request.identifier).filter { $0 != identifier }
+        if !staleDelivered.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: staleDelivered)
+        }
+    }
+
+    /// Silent wake, when a push asks for one. Also refreshes the Clerk session.
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],

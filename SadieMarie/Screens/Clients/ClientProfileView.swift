@@ -80,6 +80,19 @@ struct ClientProfileView: View {
         .navigationBarBackButtonHidden(true)
         .tint(AdminTheme.stone900)
         .preferredColorScheme(.light)
+        .onChange(of: appState.lastNoShowFlagPatch?.revision) { _, revision in
+            guard let patch = appState.lastNoShowFlagPatch, revision != nil else { return }
+            viewModel.applyClientNoShowFlag(
+                phone: patch.phone,
+                email: patch.email,
+                flag: patch.flag
+            )
+            if let selected = selectedAppointment,
+               selected.belongsToClient(phone: patch.phone, email: patch.email)
+            {
+                selectedAppointment = selected.withClientNoShowFlag(patch.flag)
+            }
+        }
         .overlay {
             ZStack {
                 if showPastAppointments {
@@ -539,7 +552,7 @@ struct ClientProfileView: View {
                         }
 
                         googleReviewStatusRow(
-                            title: "Ask after next visit",
+                            title: "Ask after every visit",
                             isOn: viewModel.client?.reviewRequestPending ?? false
                         )
 
@@ -600,10 +613,10 @@ struct ClientProfileView: View {
 
                 Toggle(isOn: reviewRequestPendingBinding) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Ask for a Google review after their next visit")
+                        Text("Ask for a Google review after every visit")
                             .font(AdminTheme.fontAdminSans(size: 15, weight: .medium))
                             .foregroundStyle(AdminTheme.stone900)
-                        Text("Turns off automatically after the text is sent.")
+                        Text("Stays on until they reply REVIEWED, or you save a star rating. Turning it back on clears a REVIEWED reply.")
                             .font(AdminTheme.fontAdminSans(size: 12))
                             .foregroundStyle(AdminTheme.stone700)
                             .fixedSize(horizontal: false, vertical: true)
@@ -809,7 +822,7 @@ struct ClientProfileView: View {
                 Text("No-show flag active")
                     .font(AdminTheme.fontAdminSans(size: 14, weight: .semibold))
                     .foregroundStyle(AdminTheme.stone900)
-                Text("Set when a no-show was marked without charging. Clear it when you’ve reviewed — the lifetime no-show count stays.")
+                Text("Set when a no-show was marked without charging. It also lifts after 2 show-ups in a row. Clear it when you’ve reviewed — the lifetime no-show count stays.")
                     .font(AdminTheme.fontAdminSans(size: 12))
                     .foregroundStyle(AdminTheme.stone700)
                     .fixedSize(horizontal: false, vertical: true)

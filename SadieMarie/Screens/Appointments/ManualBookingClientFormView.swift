@@ -63,6 +63,7 @@ struct ManualBookingClientFormView: View {
     ) -> some View {
         let selected = viewModel.clientEntryMode == mode
         return Button {
+            focusedField.wrappedValue = nil
             viewModel.setClientEntryMode(mode)
         } label: {
             HStack(spacing: 6) {
@@ -90,6 +91,9 @@ struct ManualBookingClientFormView: View {
                 .font(AdminTheme.fontAdminSans(size: 13))
                 .foregroundStyle(AdminTheme.stone600)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { focusedField.wrappedValue = nil }
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -200,6 +204,7 @@ struct ManualBookingClientFormView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
+            focusedField.wrappedValue = nil
             var transaction = Transaction()
             transaction.animation = nil
             withTransaction(transaction) {

@@ -463,15 +463,16 @@ enum BookingDisplay {
         }
     }
 
-    /// Quoted service prices for a week that is still open, plus attached extras.
-    /// No-shows are omitted. Tips are not included.
+    /// Quoted service prices for a week that is still open, plus attached extras
+    /// and any tip already recorded on a settled payment. No-shows are omitted.
     static func projectedCents(for appointments: [Appointment]) -> Int {
         appointments.reduce(0) { total, appointment in
             guard !isNoShow(appointment) else { return total }
             return total
                 + quotedCents(appointment)
+                + recordedTipCents(appointment)
                 + appointment.extras.reduce(0) { extraTotal, extra in
-                    extraTotal + quotedCents(extra)
+                    extraTotal + quotedCents(extra) + recordedTipCents(extra)
                 }
         }
     }
@@ -502,6 +503,15 @@ enum BookingDisplay {
     private static func quotedCents(_ appointment: Appointment) -> Int {
         guard let price = appointment.servicePrice, price > 0 else { return 0 }
         return Int((price * 100).rounded())
+    }
+
+    private static func recordedTipCents(_ appointment: Appointment) -> Int {
+        guard
+            let payment = appointment.terminalPayment,
+            payment.isSettled,
+            payment.tipAmountCents > 0
+        else { return 0 }
+        return payment.tipAmountCents
     }
 
     private static func settledTotalCents(_ payment: AppointmentPaymentSummary?) -> Int {

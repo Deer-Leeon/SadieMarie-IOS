@@ -180,7 +180,7 @@ struct ClientSendSmsConfirmPopup: View {
         case .reviewRequest:
             return (
                 "Send review text?",
-                "They will get a general Google review request by text — no service name — with the usual rates and STOP / HELP footer. “Ask after next visit” will turn off. The automatic 30-minute thank-you still goes; it just will not ask for a review again."
+                "They will get a general Google review request by text — no service name — with the usual rates and STOP / HELP footer. Automatic review asks stay on until they reply REVIEWED or a star rating is saved."
             )
         }
     }

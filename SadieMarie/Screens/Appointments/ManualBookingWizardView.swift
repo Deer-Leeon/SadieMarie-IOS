@@ -249,8 +249,13 @@ struct ManualBookingWizardView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { dismissKeyboard() }
+                }
             }
-            .scrollDismissesKeyboard(viewModel.step == .client ? .never : .interactively)
+            .scrollDismissesKeyboard(.immediately)
         }
     }
 

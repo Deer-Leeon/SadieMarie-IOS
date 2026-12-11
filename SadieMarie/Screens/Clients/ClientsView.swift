@@ -4,10 +4,12 @@ import ClerkKit
 /// Clients tab — searchable CRM directory (mirrors `/admin/clients`).
 struct ClientsView: View {
     @Environment(Clerk.self) private var clerk
+    @Environment(AppState.self) private var appState
     @Environment(PushRegistration.self) private var pushRegistration
     @Bindable var viewModel: ClientsViewModel
     @State private var selectedClient: Client?
     @State private var showAddClient = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -19,6 +21,8 @@ struct ClientsView: View {
                         .padding(.horizontal, AdminTheme.Spacing.listHorizontal)
                         .padding(.top, 4)
                         .padding(.bottom, 8)
+                        .contentShape(Rectangle())
+                        .onTapGesture { searchFocused = false }
 
                     searchBar
                         .padding(.horizontal, AdminTheme.Spacing.listHorizontal)
@@ -27,6 +31,8 @@ struct ClientsView: View {
                     toolbarRow
                         .padding(.horizontal, AdminTheme.Spacing.listHorizontal)
                         .padding(.bottom, 12)
+                        .contentShape(Rectangle())
+                        .onTapGesture { searchFocused = false }
 
                     if let notice = viewModel.refreshNotice {
                         RefreshNoticeText(notice: notice)
@@ -58,6 +64,19 @@ struct ClientsView: View {
                 Task {
                     guard clerk.user != nil else { return }
                     await viewModel.load(showLoading: false, reason: .resume)
+                }
+            }
+            .onChange(of: appState.lastNoShowFlagPatch?.revision) { _, revision in
+                guard let patch = appState.lastNoShowFlagPatch, revision != nil else { return }
+                viewModel.applyClientNoShowFlag(
+                    phone: patch.phone,
+                    email: patch.email,
+                    flag: patch.flag
+                )
+                if let selected = selectedClient,
+                   selected.matchesContact(phone: patch.phone, email: patch.email)
+                {
+                    selectedClient = selected.withNoShowFlag(patch.flag)
                 }
             }
             .onChange(of: pushRegistration.pendingOpenClientId) { _, clientId in
@@ -142,6 +161,7 @@ struct ClientsView: View {
                 .foregroundStyle(AdminTheme.stone900)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .focused($searchFocused)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -197,6 +217,8 @@ struct ClientsView: View {
                 .frame(maxWidth: AdminTheme.Spacing.listMaxWidth)
                 .frame(maxWidth: .infinity)
             }
+            .scrollDismissesKeyboard(.immediately)
+            .simultaneousGesture(TapGesture().onEnded { searchFocused = false })
         }
     }
 
@@ -252,6 +274,8 @@ struct ClientsView: View {
             }
             .padding(.horizontal, AdminTheme.Spacing.listHorizontal)
         }
+        .scrollDismissesKeyboard(.immediately)
+        .simultaneousGesture(TapGesture().onEnded { searchFocused = false })
     }
 
     private var emptyTitle: String {

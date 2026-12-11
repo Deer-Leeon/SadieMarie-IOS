@@ -387,13 +387,13 @@ final class AvailabilityViewModel {
             let end: Date
             if unavailable {
                 // Keep UI defaults so toggling to custom hours isn’t empty.
-                start = AvailabilityTimeFormat.defaultStart(on: date)
-                end = AvailabilityTimeFormat.defaultEnd(on: date)
+                start = AvailabilityTimeFormat.overrideDefaultStart(on: date)
+                end = AvailabilityTimeFormat.overrideDefaultEnd(on: date)
             } else {
                 start = override.startTime.flatMap { AvailabilityTimeFormat.date(fromHHMM: $0, on: date) }
-                    ?? AvailabilityTimeFormat.defaultStart(on: date)
+                    ?? AvailabilityTimeFormat.overrideDefaultStart(on: date)
                 end = override.endTime.flatMap { AvailabilityTimeFormat.date(fromHHMM: $0, on: date) }
-                    ?? AvailabilityTimeFormat.defaultEnd(on: date)
+                    ?? AvailabilityTimeFormat.overrideDefaultEnd(on: date)
             }
 
             return OverrideRow.make(

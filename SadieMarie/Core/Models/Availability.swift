@@ -72,8 +72,8 @@ struct OverrideRow: Identifiable, Hashable, Equatable {
             id: id,
             date: day,
             unavailable: unavailable,
-            start: start ?? AvailabilityTimeFormat.defaultStart(on: day),
-            end: end ?? AvailabilityTimeFormat.defaultEnd(on: day)
+            start: start ?? AvailabilityTimeFormat.overrideDefaultStart(on: day),
+            end: end ?? AvailabilityTimeFormat.overrideDefaultEnd(on: day)
         )
     }
 }
@@ -89,6 +89,8 @@ enum AvailabilityTimeFormat {
 
     static let defaultStartHour = 9
     static let defaultEndHour = 17
+    static let overrideDefaultStartHour = 10
+    static let overrideDefaultEndHour = 20
     static let minuteStride = 15
 
     static func defaultStart(on reference: Date = Date()) -> Date {
@@ -97,6 +99,14 @@ enum AvailabilityTimeFormat {
 
     static func defaultEnd(on reference: Date = Date()) -> Date {
         time(hour: defaultEndHour, minute: 0, on: reference)
+    }
+
+    static func overrideDefaultStart(on reference: Date = Date()) -> Date {
+        time(hour: overrideDefaultStartHour, minute: 0, on: reference)
+    }
+
+    static func overrideDefaultEnd(on reference: Date = Date()) -> Date {
+        time(hour: overrideDefaultEndHour, minute: 0, on: reference)
     }
 
     static func time(hour: Int, minute: Int, on reference: Date) -> Date {

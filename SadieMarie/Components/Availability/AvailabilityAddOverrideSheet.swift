@@ -10,8 +10,8 @@ struct AvailabilityAddOverridePopup: View {
 
     @State private var date: Date = Calendar.current.startOfDay(for: Date())
     @State private var mode: OverrideHoursMode = .unavailableAllDay
-    @State private var start: Date = AvailabilityTimeFormat.defaultStart()
-    @State private var end: Date = AvailabilityTimeFormat.defaultEnd()
+    @State private var start: Date = AvailabilityTimeFormat.overrideDefaultStart()
+    @State private var end: Date = AvailabilityTimeFormat.overrideDefaultEnd()
     @State private var validationMessage: String?
     @State private var appeared = false
 

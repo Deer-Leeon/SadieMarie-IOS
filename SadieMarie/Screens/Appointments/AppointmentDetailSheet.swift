@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// Carries the selected visits into the reschedule cover. The cover is
+/// only created when this exists, so the screen is never opened empty.
+private struct BulkRescheduleRequest: Identifiable {
+    let id = UUID()
+    let appointments: [Appointment]
+}
+
 /// Deep-dive sheet for a single booking (mirrors web `AppointmentModal`).
 struct AppointmentDetailSheet: View {
     let appointment: Appointment
@@ -30,7 +37,7 @@ struct AppointmentDetailSheet: View {
     @State private var selectingDay = false
     @State private var selectedDayIds: Set<String> = []
     @State private var bulkAppointments: [Appointment] = []
-    @State private var showBulkReschedule = false
+    @State private var bulkReschedule: BulkRescheduleRequest?
     @State private var showBulkCancel = false
     @State private var showBulkNoShow = false
     @State private var bulkSendSms = true
@@ -252,14 +259,16 @@ struct AppointmentDetailSheet: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $showBulkReschedule) {
+        .fullScreenCover(item: $bulkReschedule) { request in
             RescheduleBookingView(
-                appointments: bulkAppointments,
-                onBack: { showBulkReschedule = false },
+                appointments: request.appointments,
+                onBack: { bulkReschedule = nil },
                 onSuccess: {
-                    showBulkReschedule = false
-                    onMutated()
-                    onDismiss()
+                    bulkReschedule = nil
+                    Task { @MainActor in
+                        onMutated()
+                        onDismiss()
+                    }
                 }
             )
         }
@@ -599,8 +608,10 @@ struct AppointmentDetailSheet: View {
                         style: .neutral,
                         disabled: count == 0 || isBusy || bulkBusy
                     ) {
-                        bulkAppointments = orderedSelection
-                        showBulkReschedule = true
+                        let selected = orderedSelection
+                        guard !selected.isEmpty else { return }
+                        bulkAppointments = selected
+                        bulkReschedule = BulkRescheduleRequest(appointments: selected)
                     }
                     actionButton(
                         title: count > 0

@@ -44,12 +44,14 @@ extension AdminAPIClient {
         id: String,
         start: String,
         eventTypeId: Int,
-        sendSms: Bool = true
+        sendSms: Bool = true,
+        chargeLateFee: Bool = false
     ) async throws -> AdminRescheduleResponse {
         let body = try AdminReschedulePayload(
             start: start,
             eventTypeId: eventTypeId,
-            sendSms: sendSms
+            sendSms: sendSms,
+            chargeLateFee: chargeLateFee
         ).encodedJSON()
         return try await fetch(
             "appointments/\(id)/admin-reschedule",
@@ -60,18 +62,34 @@ extension AdminAPIClient {
         )
     }
 
+    func lateRescheduleQuote(id: String, ids: [String]) async throws -> LateRescheduleQuote {
+        var path = "appointments/\(id)/late-reschedule-quote"
+        if ids.count > 1 {
+            let joined = ids.joined(separator: ",")
+            let encoded = joined.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? joined
+            path += "?ids=\(encoded)"
+        }
+        return try await fetch(
+            path,
+            as: LateRescheduleQuote.self,
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `POST /api/admin/appointments/bulk-day` — cancel or stack several same-day services.
     func bulkDayChange(
         action: String,
         ids: [String],
         start: String?,
-        sendSms: Bool
+        sendSms: Bool,
+        chargeLateFee: Bool = false
     ) async throws {
         let body = try BulkDayChangePayload(
             action: action,
             ids: ids,
             start: start,
-            sendSms: sendSms
+            sendSms: sendSms,
+            chargeLateFee: chargeLateFee
         ).encodedJSON()
         _ = try await fetch(
             "appointments/bulk-day",
@@ -390,7 +408,8 @@ extension AdminAPIClient {
         appointmentId: String,
         method: AppointmentSettlementMethod,
         note: String?,
-        additionalAppointmentIds: [String]? = nil
+        additionalAppointmentIds: [String]? = nil,
+        tipAmountCents: Int? = nil
     ) async throws -> SettlementOperationResult {
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let payload = SettlementRequest(
@@ -398,12 +417,27 @@ extension AdminAPIClient {
             note: trimmedNote?.isEmpty == false ? trimmedNote : nil,
             additionalAppointmentIds: additionalAppointmentIds?.isEmpty == false
                 ? additionalAppointmentIds
-                : nil
+                : nil,
+            tipAmountCents: method == .cash ? tipAmountCents : nil
         )
         return try await settlementRequest(
             appointmentId: appointmentId,
             suffix: nil,
             body: payload.encodedJSON()
+        )
+    }
+
+    func updateCashTip(
+        appointmentId: String,
+        tipAmountCents: Int
+    ) async throws -> SettlementOperationResult {
+        struct Body: Encodable {
+            let tipAmountCents: Int
+        }
+        return try await settlementRequest(
+            appointmentId: appointmentId,
+            suffix: "tip",
+            body: try AdminRequestEncoder.encode(Body(tipAmountCents: tipAmountCents))
         )
     }
 
@@ -478,6 +512,7 @@ private struct BulkDayChangePayload: Encodable, Sendable {
     let ids: [String]
     let start: String?
     let sendSms: Bool
+    let chargeLateFee: Bool
 
     nonisolated func encodedJSON() throws -> Data {
         try JSONEncoder().encode(self)
@@ -488,6 +523,18 @@ private struct BulkDayChangePayload: Encodable, Sendable {
         case ids
         case start
         case sendSms = "send_sms"
+        case chargeLateFee = "charge_late_fee"
+    }
+}
+
+struct LateRescheduleQuote: Decodable, Sendable {
+    let applies: Bool
+    let outcome: String
+    let message: String
+    let switchLabel: String?
+
+    var offersSwitch: Bool {
+        outcome == "charge" || outcome == "free_pass"
     }
 }
 

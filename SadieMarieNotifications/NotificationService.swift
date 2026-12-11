@@ -15,16 +15,20 @@ final class NotificationService: UNNotificationServiceExtension {
 
         guard let bestAttemptContent else {
             contentHandler(request.content)
+            self.contentHandler = nil
             return
         }
 
         // Future: download attachments, merge app-group payload, customize title/body.
         contentHandler(bestAttemptContent)
+        self.contentHandler = nil
     }
 
     override func serviceExtensionTimeWillExpire() {
-        if let contentHandler, let bestAttemptContent {
-            contentHandler(bestAttemptContent)
-        }
+        // didReceive already delivered the content. Calling the handler
+        // again makes iOS present the same alert a second time.
+        guard let contentHandler, let bestAttemptContent else { return }
+        contentHandler(bestAttemptContent)
+        self.contentHandler = nil
     }
 }

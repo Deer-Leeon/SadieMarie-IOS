@@ -9,6 +9,7 @@ struct AppointmentPaymentCard: View {
     var knownAppointments: [Appointment] = []
     var onPaymentChanged: (AppointmentPaymentSummary?, [String], [AppointmentPaymentSummary]?) -> Void
 
+    @Environment(AppState.self) private var appState
     @State private var showTerminal = false
     @State private var settlementMethod: AppointmentSettlementMethod?
     @State private var note = ""
@@ -18,6 +19,11 @@ struct AppointmentPaymentCard: View {
     @State private var pendingApply: PendingSettlementApply?
     @State private var siblings: [SameDayUnsettledVisit] = []
     @State private var selectedExtraIds: Set<String> = []
+    @State private var leftTip = false
+    @State private var tipDollars = ""
+    @State private var editingTip = false
+    @State private var editingTipAppointmentId: String?
+    @State private var editTipDollars = ""
 
     private var succeededPayment: AppointmentPaymentSummary? {
         guard payment?.isSettled == true else { return nil }
@@ -91,6 +97,12 @@ struct AppointmentPaymentCard: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(AdminTheme.cream)
                 .task { await loadSiblings() }
+        }
+        .sheet(isPresented: $editingTip) {
+            tipEditSheet
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(AdminTheme.cream)
         }
         .confirmationDialog(
             "Undo settlement?",
@@ -234,20 +246,40 @@ struct AppointmentPaymentCard: View {
                     .foregroundStyle(Color(red: 2 / 255, green: 44 / 255, blue: 34 / 255))
             }
 
-            if BookingDisplay.canUndoSettlement(payment) {
-                Button {
-                    undoTarget = SettlementUndo(
-                        appointmentId: undoAppointmentId,
-                        payment: payment
-                    )
-                } label: {
-                    Text(isSubmitting ? "UNDOING…" : "UNDO SETTLEMENT")
-                        .font(AdminTheme.fontAdminSans(size: 11, weight: .medium))
-                        .tracking(1.6)
-                        .foregroundStyle(AdminTheme.confirmedText.opacity(0.85))
+            if payment.paymentKind == .cash || BookingDisplay.canUndoSettlement(payment) {
+                HStack(spacing: 16) {
+                    if payment.paymentKind == .cash {
+                        Button {
+                            editTipDollars = payment.tipAmountCents > 0
+                                ? TerminalDiscount.formatCentsAsDollarInput(payment.tipAmountCents)
+                                : ""
+                            editingTipAppointmentId = undoAppointmentId
+                            editingTip = true
+                        } label: {
+                            Text("EDIT TIP")
+                                .font(AdminTheme.fontAdminSans(size: 11, weight: .medium))
+                                .tracking(1.6)
+                                .foregroundStyle(AdminTheme.confirmedText.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSubmitting)
+                    }
+                    if BookingDisplay.canUndoSettlement(payment) {
+                        Button {
+                            undoTarget = SettlementUndo(
+                                appointmentId: undoAppointmentId,
+                                payment: payment
+                            )
+                        } label: {
+                            Text(isSubmitting ? "UNDOING…" : "UNDO SETTLEMENT")
+                                .font(AdminTheme.fontAdminSans(size: 11, weight: .medium))
+                                .tracking(1.6)
+                                .foregroundStyle(AdminTheme.confirmedText.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSubmitting)
+                    }
                 }
-                .buttonStyle(.plain)
-                .disabled(isSubmitting)
             }
 
             if let errorMessage {
@@ -279,6 +311,38 @@ struct AppointmentPaymentCard: View {
                     Text(settlementExplanation(method))
                         .font(AdminTheme.fontAdminSans(size: 13))
                         .foregroundStyle(AdminTheme.stone700)
+                }
+
+                if method == .cash {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: $leftTip) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("They left a tip")
+                                    .font(AdminTheme.fontAdminSans(size: 14, weight: .medium))
+                                    .foregroundStyle(AdminTheme.stone900)
+                                Text("Add the amount they gave you. It is saved with this cash payment.")
+                                    .font(AdminTheme.fontAdminSans(size: 12))
+                                    .foregroundStyle(AdminTheme.stone700)
+                            }
+                        }
+                        .tint(AdminTheme.stone900)
+                        .disabled(isSubmitting)
+                        if leftTip {
+                            TextField("10.00", text: $tipDollars)
+                                .keyboardType(.decimalPad)
+                                .textFieldStyle(.roundedBorder)
+                                .disabled(isSubmitting)
+                            if cashTipInvalid {
+                                Text("Enter a tip greater than $0, up to $10,000.")
+                                    .font(AdminTheme.fontAdminSans(size: 12))
+                                    .foregroundStyle(Color.semanticRed)
+                            } else if cashTipCents > 0 {
+                                Text("Tip \(BookingDisplay.formattedCents(cashTipCents)) · Cash total \(BookingDisplay.formattedCents(selectedCashTotalCents + cashTipCents))")
+                                    .font(AdminTheme.fontAdminSans(size: 13, weight: .medium))
+                                    .foregroundStyle(AdminTheme.stone900)
+                            }
+                        }
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -342,7 +406,7 @@ struct AppointmentPaymentCard: View {
                         .background(AdminTheme.stone900)
                         .clipShape(Capsule())
                 }
-                .disabled(isSubmitting)
+                .disabled(isSubmitting || (method == .cash && cashTipInvalid))
             }
             .padding(AdminTheme.Spacing.listHorizontal)
             .background(AdminTheme.cream)
@@ -395,8 +459,70 @@ struct AppointmentPaymentCard: View {
     private func prepareSettlement(_ method: AppointmentSettlementMethod) {
         errorMessage = nil
         note = ""
+        leftTip = false
+        tipDollars = ""
         selectedExtraIds = []
         settlementMethod = method
+    }
+
+    private var cashTipCents: Int {
+        guard leftTip else { return 0 }
+        return TerminalDiscount.parseDollarsToCents(tipDollars) ?? -1
+    }
+
+    private var cashTipInvalid: Bool {
+        leftTip && (cashTipCents <= 0 || cashTipCents > 1_000_000)
+    }
+
+    private var tipEditSheet: some View {
+        let parsed = TerminalDiscount.parseDollarsToCents(editTipDollars)
+        let invalid = !editTipDollars.trimmingCharacters(in: .whitespaces).isEmpty
+            && (parsed == nil || (parsed ?? 0) < 0 || (parsed ?? 0) > 1_000_000)
+        return NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Change the tip?")
+                    .font(AdminTheme.fontAdminSerif(size: 23))
+                    .foregroundStyle(AdminTheme.stone900)
+                Text("The service amount stays the same. Leave this blank, or enter $0, to clear the tip.")
+                    .font(AdminTheme.fontAdminSans(size: 13))
+                    .foregroundStyle(AdminTheme.stone700)
+                TextField("0.00", text: $editTipDollars)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(isSubmitting)
+                if invalid {
+                    Text("Enter a tip from $0 to $10,000.")
+                        .font(AdminTheme.fontAdminSans(size: 12))
+                        .foregroundStyle(Color.semanticRed)
+                }
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(AdminTheme.fontAdminSans(size: 12))
+                        .foregroundStyle(Color.semanticRed)
+                }
+                Button {
+                    Task { await saveTipEdit(parsed ?? 0) }
+                } label: {
+                    Text(isSubmitting ? "Saving…" : "Save tip")
+                        .font(AdminTheme.fontAdminSans(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(AdminTheme.stone900)
+                        .clipShape(Capsule())
+                }
+                .disabled(isSubmitting || invalid)
+                Spacer()
+            }
+            .padding(AdminTheme.Spacing.listHorizontal)
+            .background(AdminTheme.cream)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { editingTip = false }
+                        .disabled(isSubmitting)
+                }
+            }
+        }
     }
 
     @MainActor
@@ -431,9 +557,17 @@ struct AppointmentPaymentCard: View {
                 appointmentId: chargeId,
                 method: method,
                 note: note,
-                additionalAppointmentIds: extras
+                additionalAppointmentIds: extras,
+                tipAmountCents: method == .cash ? max(0, cashTipCents) : nil
             )
             if result.succeeded {
+                if result.response.clientNoShowFlag == false {
+                    appState.noteClientNoShowFlag(
+                        phone: appointment.clientPhone,
+                        email: appointment.clientEmail,
+                        flag: false
+                    )
+                }
                 let settled = settledPayments(from: result.response, chargeId: chargeId)
                 if !settled.isEmpty {
                     pendingApply = PendingSettlementApply(
@@ -482,6 +616,30 @@ struct AppointmentPaymentCard: View {
                 settledByEmail: row.settledByEmail,
                 paidAt: row.paidAt
             )
+        }
+    }
+
+    @MainActor
+    private func saveTipEdit(_ cents: Int) async {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+        let targetId = editingTipAppointmentId
+            ?? AppointmentChargePlan.chargeTargetId(for: chargeAppointment)
+        do {
+            let result = try await AdminAPIClient.shared.updateCashTip(
+                appointmentId: targetId,
+                tipAmountCents: cents
+            )
+            if result.succeeded, let updated = result.response.payment {
+                commitPayment(updated, relatedIds: [targetId], payments: nil)
+                editingTip = false
+            } else {
+                errorMessage = result.response.message ?? "Could not save this tip."
+            }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

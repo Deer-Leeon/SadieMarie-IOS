@@ -35,6 +35,14 @@ final class ClientsViewModel {
     var totalCount: Int { clients.count }
     var filteredCount: Int { filteredClients.count }
 
+    func applyClientNoShowFlag(phone: String?, email: String?, flag: Bool) {
+        clients = clients.map { client in
+            client.matchesContact(phone: phone, email: email)
+                ? client.withNoShowFlag(flag)
+                : client
+        }
+    }
+
     func load(showLoading: Bool = true, reason: RefreshReason = .initial) async {
         let blockUI = showLoading && !hasLoaded
         if blockUI {

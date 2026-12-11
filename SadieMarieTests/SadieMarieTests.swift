@@ -254,8 +254,8 @@ final class SadieMarieTests: XCTestCase {
 
         XCTAssertEqual(rows.count, 2)
         XCTAssertTrue(rows[0].unavailable)
-        XCTAssertEqual(AvailabilityTimeFormat.hhmm(from: rows[0].start), "09:00")
-        XCTAssertEqual(AvailabilityTimeFormat.hhmm(from: rows[0].end), "17:00")
+        XCTAssertEqual(AvailabilityTimeFormat.hhmm(from: rows[0].start), "10:00")
+        XCTAssertEqual(AvailabilityTimeFormat.hhmm(from: rows[0].end), "20:00")
         XCTAssertFalse(rows[1].unavailable)
         XCTAssertEqual(AvailabilityTimeFormat.hhmm(from: rows[1].start), "10:00")
         XCTAssertEqual(AvailabilityTimeFormat.hhmm(from: rows[1].end), "14:00")

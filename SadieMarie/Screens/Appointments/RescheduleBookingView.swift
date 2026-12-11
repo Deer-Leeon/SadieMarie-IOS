@@ -11,6 +11,7 @@ struct RescheduleBookingView: View {
     @State private var viewModel: RescheduleViewModel
     @State private var expandedGroupIDs: Set<Int> = []
     @State private var sendSms = true
+    @State private var chargeLateFee = true
 
     init(
         appointment: Appointment,
@@ -25,7 +26,7 @@ struct RescheduleBookingView: View {
         onBack: @escaping () -> Void,
         onSuccess: @escaping () -> Void
     ) {
-        let list = appointments.isEmpty ? [] : appointments
+        let list = SameDayClientVisits.listKeepingOrder(appointments)
         self.appointments = list
         self.appointment = list[0]
         self.onBack = onBack
@@ -153,7 +154,7 @@ struct RescheduleBookingView: View {
                             .font(AdminTheme.fontAdminSans(size: 10, weight: .medium))
                             .tracking(2.0)
                             .foregroundStyle(AdminTheme.stone500)
-                        ForEach(section.rows) { row in
+                        ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
                             switch row {
                             case .service(let service):
                                 serviceRow(service)
@@ -223,7 +224,7 @@ struct RescheduleBookingView: View {
             .buttonStyle(.plain)
 
             if expandedGroupIDs.contains(group.id) {
-                ForEach(group.children) { child in
+                ForEach(Array(group.children.enumerated()), id: \.offset) { _, child in
                     serviceRow(child)
                 }
             }
@@ -233,7 +234,7 @@ struct RescheduleBookingView: View {
     private var footer: some View {
         VStack(spacing: 0) {
             Divider().overlay(AdminTheme.stone200)
-            if viewModel.step == .schedule && !viewModel.isBootstrapping {
+                if viewModel.step == .schedule && !viewModel.isBootstrapping {
                 if viewModel.appointments.count > 1 {
                     Text("Back to back, in this order: \(SameDayClientVisits.thenLine(viewModel.appointments.map { BookingDisplay.appointmentServiceLabel($0) })). The text names them the same way.")
                         .font(AdminTheme.fontAdminSans(size: 12))
@@ -241,6 +242,25 @@ struct RescheduleBookingView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
+                }
+                if let quote = viewModel.lateFee, quote.applies {
+                    Text(quote.message)
+                        .font(AdminTheme.fontAdminSans(size: 13))
+                        .foregroundStyle(AdminTheme.stone700)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                    if let label = quote.switchLabel, quote.offersSwitch {
+                        Toggle(isOn: $chargeLateFee) {
+                            Text(label)
+                                .font(AdminTheme.fontAdminSans(size: 14, weight: .medium))
+                                .foregroundStyle(AdminTheme.stone900)
+                        }
+                        .tint(AdminTheme.stone900)
+                        .disabled(viewModel.isCompleting)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                    }
                 }
                 AdminSendSmsToggle(
                     isOn: $sendSms,
@@ -307,7 +327,10 @@ struct RescheduleBookingView: View {
                 } else {
                     Button {
                         Task {
-                            let ok = await viewModel.confirm(sendSms: sendSms)
+                            let ok = await viewModel.confirm(
+                                sendSms: sendSms,
+                                chargeLateFee: chargeLateFee
+                            )
                             if ok { onSuccess() }
                         }
                     } label: {
@@ -328,6 +351,11 @@ struct RescheduleBookingView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(AdminTheme.cream)
+        }
+        .task {
+            if viewModel.step == .schedule {
+                await viewModel.loadLateFee()
+            }
         }
     }
 
@@ -361,13 +389,14 @@ final class RescheduleViewModel {
     private(set) var errorMessage: String?
     /// When the appointment already has a matching service slug, skip the picker.
     private(set) var needsServicePick = false
+    private(set) var lateFee: LateRescheduleQuote?
 
     convenience init(appointment: Appointment) {
         self.init(appointments: [appointment])
     }
 
     init(appointments: [Appointment]) {
-        let list = appointments.isEmpty ? [] : SameDayClientVisits.listKeepingOrder(appointments)
+        let list = SameDayClientVisits.listKeepingOrder(appointments)
         self.appointments = list
         self.appointment = list[0]
         let seedDate = list[0].bookingTime
@@ -431,7 +460,20 @@ final class RescheduleViewModel {
     func advanceToSchedule() async {
         guard let service = booking.selectedService else { return }
         await booking.prepareSchedule(for: service)
+        await loadLateFee()
         step = .schedule
+    }
+
+    func loadLateFee() async {
+        do {
+            let quote = try await AdminAPIClient.shared.lateRescheduleQuote(
+                id: appointment.id,
+                ids: appointments.map(\.id)
+            )
+            lateFee = quote
+        } catch {
+            lateFee = nil
+        }
     }
 
     func goBackToService() {
@@ -439,7 +481,7 @@ final class RescheduleViewModel {
         errorMessage = nil
     }
 
-    func confirm(sendSms: Bool = true) async -> Bool {
+    func confirm(sendSms: Bool = true, chargeLateFee: Bool = false) async -> Bool {
         guard let service = booking.selectedService,
               let slot = booking.selectedSlot else { return false }
 
@@ -454,14 +496,16 @@ final class RescheduleViewModel {
                     action: "reschedule",
                     ids: appointments.map(\.id),
                     start: start,
-                    sendSms: sendSms
+                    sendSms: sendSms,
+                    chargeLateFee: chargeLateFee && (lateFee?.offersSwitch == true)
                 )
             } else {
                 _ = try await AdminAPIClient.shared.adminRescheduleAppointment(
                     id: appointment.id,
                     start: start,
                     eventTypeId: service.eventTypeId,
-                    sendSms: sendSms
+                    sendSms: sendSms,
+                    chargeLateFee: chargeLateFee && (lateFee?.offersSwitch == true)
                 )
             }
             return true

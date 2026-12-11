@@ -664,12 +664,14 @@ struct AdminReschedulePayload: Encodable, Sendable {
     let start: String
     let eventTypeId: Int
     let sendSms: Bool?
+    let chargeLateFee: Bool?
 
     nonisolated func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(start, forKey: .start)
         try container.encode(eventTypeId, forKey: .eventTypeId)
         try container.encodeIfPresent(sendSms, forKey: .sendSms)
+        try container.encodeIfPresent(chargeLateFee, forKey: .chargeLateFee)
     }
 
     nonisolated func encodedJSON() throws -> Data {
@@ -682,6 +684,7 @@ struct AdminReschedulePayload: Encodable, Sendable {
         case start
         case eventTypeId
         case sendSms = "send_sms"
+        case chargeLateFee = "charge_late_fee"
     }
 }
 

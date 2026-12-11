@@ -82,7 +82,7 @@ struct ManualBookingServicesMaps: Decodable, Sendable {
     let groupHeaders: [ManualBookingGroupHeader]
 
     var eventTypeBySlug: [String: Int] {
-        Dictionary(uniqueKeysWithValues: services.map { ($0.slug, $0.eventTypeId) })
+        Dictionary(services.map { ($0.slug, $0.eventTypeId) }, uniquingKeysWith: { first, _ in first })
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -180,7 +180,7 @@ enum ManualBookingServiceCatalog {
         layout: MenuLayoutMeta,
         eventTypeBySlug: [String: Int] = [:]
     ) -> [ManualBookingServiceSection] {
-        let adminById = Dictionary(uniqueKeysWithValues: adminServices.map { ($0.id, $0) })
+        let adminById = Dictionary(adminServices.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let publicSections = PublicServiceCatalogEngine.buildSections(
             services: publicServices,
             layout: layout
@@ -406,7 +406,12 @@ enum ManualBookingSlotsParser {
     }
 
     static func slotsByDay(from data: Data, openDates: [String]) -> [String: [String]] {
-        Dictionary(uniqueKeysWithValues: openDates.map { ($0, slotTimes(from: data, date: $0)) })
+        var out: [String: [String]] = [:]
+        for date in openDates where out[date] == nil {
+            var seen = Set<String>()
+            out[date] = slotTimes(from: data, date: date).filter { seen.insert($0).inserted }
+        }
+        return out
     }
 
     /// Occupied slot starts from `{ occupied: string[] }` (still selectable).

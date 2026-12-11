@@ -289,6 +289,7 @@ struct ServicesView: View {
         formError = nil
         do {
             try await viewModel.create(payload)
+            PushRegistration.shared.requestLiveDataRefresh()
             formMode = nil
         } catch let error as AdminAPIError {
             formError = error.localizedDescription
@@ -301,6 +302,7 @@ struct ServicesView: View {
         formError = nil
         do {
             try await viewModel.update(payload)
+            PushRegistration.shared.requestLiveDataRefresh()
             formMode = nil
         } catch let error as AdminAPIError {
             formError = error.localizedDescription
