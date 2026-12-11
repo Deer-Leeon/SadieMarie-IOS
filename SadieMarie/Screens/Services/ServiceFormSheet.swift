@@ -437,7 +437,7 @@ struct ServiceFormSheet: View {
     }
 }
 
-private enum ColorParse {
+private enum ColorParse: Equatable {
     case empty
     case invalid
     case value(String)
