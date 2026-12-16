@@ -23,7 +23,17 @@ enum TerminalDiscount {
     static func parseDollarsToCents(_ raw: String) -> Int? {
         var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned = cleaned.replacingOccurrences(of: "$", with: "")
-        cleaned = cleaned.replacingOccurrences(of: ",", with: "")
+        cleaned = cleaned.replacingOccurrences(of: " ", with: "")
+        if cleaned.contains(","), !cleaned.contains(".") {
+            let pieces = cleaned.split(separator: ",", omittingEmptySubsequences: false)
+            if pieces.count == 2, pieces[1].count <= 2 {
+                cleaned = pieces.joined(separator: ".")
+            } else {
+                cleaned = cleaned.replacingOccurrences(of: ",", with: "")
+            }
+        } else {
+            cleaned = cleaned.replacingOccurrences(of: ",", with: "")
+        }
         guard !cleaned.isEmpty else { return nil }
         let pattern = #"^\d+(\.\d{0,2})?$"#
         guard cleaned.range(of: pattern, options: .regularExpression) != nil else { return nil }

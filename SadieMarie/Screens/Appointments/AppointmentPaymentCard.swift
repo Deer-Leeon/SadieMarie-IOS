@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Payment box for the appointment detail sheet.
 /// Unsettled: three side-by-side Charge / Cash / Comp actions.
@@ -24,6 +25,8 @@ struct AppointmentPaymentCard: View {
     @State private var editingTip = false
     @State private var editingTipAppointmentId: String?
     @State private var editTipDollars = ""
+    @FocusState private var noteFocused: Bool
+    @State private var pinCashTipKeyboard = false
 
     private var succeededPayment: AppointmentPaymentSummary? {
         guard payment?.isSettled == true else { return nil }
@@ -93,16 +96,23 @@ struct AppointmentPaymentCard: View {
         }
         .sheet(item: $settlementMethod, onDismiss: flushPendingPaymentApply) { method in
             settlementSheet(method)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(AdminTheme.cream)
-                .task { await loadSiblings() }
+                .scrollDismissesKeyboard(.never)
+                .onChange(of: leftTip) { _, on in
+                    pinCashTipKeyboard = on
+                }
+                .onChange(of: noteFocused) { _, on in
+                    if on { pinCashTipKeyboard = false }
+                }
         }
         .sheet(isPresented: $editingTip) {
             tipEditSheet
-                .presentationDetents([.medium])
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(AdminTheme.cream)
+                .scrollDismissesKeyboard(.never)
         }
         .confirmationDialog(
             "Undo settlement?",
@@ -303,6 +313,7 @@ struct AppointmentPaymentCard: View {
 
     private func settlementSheet(_ method: AppointmentSettlementMethod) -> some View {
         NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(method == .cash ? "Mark paid cash" : "Mark complimentary")
@@ -328,11 +339,13 @@ struct AppointmentPaymentCard: View {
                         .tint(AdminTheme.stone900)
                         .disabled(isSubmitting)
                         if leftTip {
-                            TextField("10.00", text: $tipDollars)
-                                .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
-                                .disabled(isSubmitting)
-                            if cashTipInvalid {
+                            StickyDecimalField(
+                                text: $tipDollars,
+                                placeholder: "0.00",
+                                isEnabled: !isSubmitting,
+                                pin: pinCashTipKeyboard
+                            )
+                            if cashTipFieldInvalid {
                                 Text("Enter a tip greater than $0, up to $10,000.")
                                     .font(AdminTheme.fontAdminSans(size: 12))
                                     .foregroundStyle(Color.semanticRed)
@@ -351,6 +364,7 @@ struct AppointmentPaymentCard: View {
                         .foregroundStyle(AdminTheme.stone700)
                     TextField("Add context for your records", text: $note)
                         .textFieldStyle(.roundedBorder)
+                        .focused($noteFocused)
                         .disabled(isSubmitting)
                 }
 
@@ -361,20 +375,17 @@ struct AppointmentPaymentCard: View {
                 )
 
                 if !otherVisits.isEmpty {
-                    ScrollView {
-                        SameDayVisitChecklist(
-                            siblings: otherVisits,
-                            selectedExtraIds: selectedExtraIds,
-                            disabled: isSubmitting
-                        ) { id in
-                            if selectedExtraIds.contains(id) {
-                                selectedExtraIds.remove(id)
-                            } else {
-                                selectedExtraIds.insert(id)
-                            }
+                    SameDayVisitChecklist(
+                        siblings: otherVisits,
+                        selectedExtraIds: selectedExtraIds,
+                        disabled: isSubmitting
+                    ) { id in
+                        if selectedExtraIds.contains(id) {
+                            selectedExtraIds.remove(id)
+                        } else {
+                            selectedExtraIds.insert(id)
                         }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
                 }
 
                 if !selectedExtraIds.isEmpty {
@@ -395,6 +406,13 @@ struct AppointmentPaymentCard: View {
                     )
                 }
 
+            }
+            .padding(AdminTheme.Spacing.listHorizontal)
+            .padding(.bottom, 8)
+            }
+            .scrollDismissesKeyboard(.never)
+            .background(AdminTheme.cream)
+            .safeAreaInset(edge: .bottom) {
                 Button {
                     Task { await settle(method) }
                 } label: {
@@ -406,13 +424,18 @@ struct AppointmentPaymentCard: View {
                         .background(AdminTheme.stone900)
                         .clipShape(Capsule())
                 }
-                .disabled(isSubmitting || (method == .cash && cashTipInvalid))
+                .disabled(isSubmitting || (method == .cash && cashTipBlocksSave))
+                .padding(.horizontal, AdminTheme.Spacing.listHorizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .background(AdminTheme.cream)
             }
-            .padding(AdminTheme.Spacing.listHorizontal)
-            .background(AdminTheme.cream)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") { settlementMethod = nil }
+                    Button("Cancel") {
+                        pinCashTipKeyboard = false
+                        settlementMethod = nil
+                    }
                         .disabled(isSubmitting)
                 }
             }
@@ -460,9 +483,11 @@ struct AppointmentPaymentCard: View {
         errorMessage = nil
         note = ""
         leftTip = false
+        pinCashTipKeyboard = false
         tipDollars = ""
         selectedExtraIds = []
         settlementMethod = method
+        Task { await loadSiblings() }
     }
 
     private var cashTipCents: Int {
@@ -470,7 +495,15 @@ struct AppointmentPaymentCard: View {
         return TerminalDiscount.parseDollarsToCents(tipDollars) ?? -1
     }
 
-    private var cashTipInvalid: Bool {
+    /// Red text only after they type something that is not a real tip.
+    /// An empty field stays quiet so the placeholder is not treated as $10.
+    private var cashTipFieldInvalid: Bool {
+        let trimmed = tipDollars.trimmingCharacters(in: .whitespaces)
+        guard leftTip, !trimmed.isEmpty else { return false }
+        return cashTipCents <= 0 || cashTipCents > 1_000_000
+    }
+
+    private var cashTipBlocksSave: Bool {
         leftTip && (cashTipCents <= 0 || cashTipCents > 1_000_000)
     }
 
@@ -479,6 +512,7 @@ struct AppointmentPaymentCard: View {
         let invalid = !editTipDollars.trimmingCharacters(in: .whitespaces).isEmpty
             && (parsed == nil || (parsed ?? 0) < 0 || (parsed ?? 0) > 1_000_000)
         return NavigationStack {
+            ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Change the tip?")
                     .font(AdminTheme.fontAdminSerif(size: 23))
@@ -486,10 +520,12 @@ struct AppointmentPaymentCard: View {
                 Text("The service amount stays the same. Leave this blank, or enter $0, to clear the tip.")
                     .font(AdminTheme.fontAdminSans(size: 13))
                     .foregroundStyle(AdminTheme.stone700)
-                TextField("0.00", text: $editTipDollars)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(isSubmitting)
+                StickyDecimalField(
+                    text: $editTipDollars,
+                    placeholder: "0.00",
+                    isEnabled: !isSubmitting,
+                    pin: editingTip && !isSubmitting
+                )
                 if invalid {
                     Text("Enter a tip from $0 to $10,000.")
                         .font(AdminTheme.fontAdminSans(size: 12))
@@ -500,6 +536,12 @@ struct AppointmentPaymentCard: View {
                         .font(AdminTheme.fontAdminSans(size: 12))
                         .foregroundStyle(Color.semanticRed)
                 }
+            }
+            .padding(AdminTheme.Spacing.listHorizontal)
+            }
+            .scrollDismissesKeyboard(.never)
+            .background(AdminTheme.cream)
+            .safeAreaInset(edge: .bottom) {
                 Button {
                     Task { await saveTipEdit(parsed ?? 0) }
                 } label: {
@@ -512,10 +554,11 @@ struct AppointmentPaymentCard: View {
                         .clipShape(Capsule())
                 }
                 .disabled(isSubmitting || invalid)
-                Spacer()
+                .padding(.horizontal, AdminTheme.Spacing.listHorizontal)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .background(AdminTheme.cream)
             }
-            .padding(AdminTheme.Spacing.listHorizontal)
-            .background(AdminTheme.cream)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Cancel") { editingTip = false }
@@ -704,4 +747,109 @@ private struct SettlementUndo {
 
 extension AppointmentSettlementMethod: Identifiable {
     var id: String { rawValue }
+}
+
+/// Decimal pad that stays up inside a sheet opened from another sheet.
+/// A SwiftUI `TextField` there shows the keyboard and then drops it.
+private struct StickyDecimalField: UIViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+    var isEnabled: Bool
+    var pin: Bool
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.keyboardType = .decimalPad
+        field.borderStyle = .roundedRect
+        field.placeholder = placeholder
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.font = UIFont.preferredFont(forTextStyle: .body)
+        field.delegate = context.coordinator
+        field.addTarget(
+            context.coordinator,
+            action: #selector(Coordinator.changed(_:)),
+            for: .editingChanged
+        )
+        field.setContentHuggingPriority(.required, for: .vertical)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        if pin, !context.coordinator.wasPinned {
+            context.coordinator.reclaims = 0
+        }
+        context.coordinator.wasPinned = pin
+        context.coordinator.parent = self
+        if field.text != text {
+            field.text = text
+        }
+        field.isEnabled = isEnabled
+        guard pin, isEnabled, field.window != nil, !field.isFirstResponder else { return }
+        guard context.coordinator.reclaims < 4 else { return }
+        context.coordinator.reclaims += 1
+        DispatchQueue.main.async {
+            guard context.coordinator.parent.pin, context.coordinator.parent.isEnabled else { return }
+            guard field.window != nil, !field.isFirstResponder else { return }
+            if let window = field.window,
+               let other = Self.firstResponder(in: window),
+               other !== field {
+                return
+            }
+            field.becomeFirstResponder()
+        }
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiView: UITextField,
+        context: Context
+    ) -> CGSize? {
+        CGSize(width: proposal.width ?? 280, height: 36)
+    }
+
+    private static func firstResponder(in view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for child in view.subviews {
+            if let found = firstResponder(in: child) { return found }
+        }
+        return nil
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: StickyDecimalField
+        var wasPinned = false
+        var reclaims = 0
+
+        init(_ parent: StickyDecimalField) {
+            self.parent = parent
+        }
+
+        @objc func changed(_ field: UITextField) {
+            let next = field.text ?? ""
+            if parent.text != next {
+                parent.text = next
+            }
+        }
+
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            guard parent.pin, parent.isEnabled, reclaims < 4 else { return }
+            reclaims += 1
+            DispatchQueue.main.async {
+                guard self.parent.pin, self.parent.isEnabled else { return }
+                guard textField.window != nil, !textField.isFirstResponder else { return }
+                if let window = textField.window,
+                   let other = StickyDecimalField.firstResponder(in: window),
+                   other !== textField {
+                    return
+                }
+                textField.becomeFirstResponder()
+            }
+        }
+    }
 }
