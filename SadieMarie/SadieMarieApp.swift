@@ -80,6 +80,10 @@ private struct AppRootContent: View {
     @State private var splashStartedAt = Date()
     @State private var didScheduleDismiss = false
     @State private var splashDeadlineReached = false
+    @State private var birthdayMoment: BirthdayMoment?
+    @State private var birthdayCanSkip = false
+    @State private var birthdayEncoreOwed = false
+    @State private var leftForeground = false
 
     private static let minimumSplashDuration: TimeInterval = 0.7
     /// Signed-in logo hold after Clerk is ready; covers a sleeping backend.
@@ -125,6 +129,12 @@ private struct AppRootContent: View {
             )
             .ignoresSafeArea()
             .zIndex(1)
+
+            if let birthdayMoment {
+                birthdayOverlay(birthdayMoment)
+                    .ignoresSafeArea()
+                    .zIndex(2)
+            }
         }
         .background(LaunchWindowBackground())
         .onAppear { considerDismissingSplash() }
@@ -146,8 +156,15 @@ private struct AppRootContent: View {
             splashStartedAt = Date().addingTimeInterval(-Self.minimumSplashDuration)
             considerDismissingSplash()
         }
+        .onChange(of: showSplash) { _, splash in
+            if !splash { beginBirthdayShowIfNeeded() }
+        }
+        .onChange(of: clerk.user?.primaryEmailAddress?.emailAddress) { _, _ in
+            beginBirthdayShowIfNeeded()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
+                leftForeground = true
                 SessionKeepAlive.scheduleBackgroundRefresh()
             }
             guard phase == .active else { return }
@@ -156,6 +173,10 @@ private struct AppRootContent: View {
             if clerk.user != nil {
                 PushRegistration.shared.requestLiveDataRefresh()
             }
+            }
+            if leftForeground {
+                leftForeground = false
+                beginBirthdayShowIfNeeded()
             }
         }
         .task {
@@ -169,6 +190,42 @@ private struct AppRootContent: View {
             splashDeadlineReached = true
             considerDismissingSplash()
         }
+    }
+
+    @ViewBuilder
+    private func birthdayOverlay(_ moment: BirthdayMoment) -> some View {
+        switch moment {
+        case .main:
+            BirthdayShow(part: .main, canSkip: birthdayCanSkip) {
+                finishMainShow()
+            }
+        case .awaitingTap:
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { birthdayMoment = .encore }
+                .accessibilityLabel("Continue")
+        case .encore:
+            BirthdayShow(part: .encore, canSkip: false) {
+                BirthdayShowGate.markEncoreSeen()
+                birthdayMoment = nil
+            }
+            .onAppear { BirthdayShowGate.markEncoreSeen() }
+        }
+    }
+
+    private func finishMainShow() {
+        birthdayMoment = birthdayEncoreOwed ? .awaitingTap : nil
+    }
+
+    private func beginBirthdayShowIfNeeded() {
+        guard !showSplash, isSignedIn, birthdayMoment == nil else { return }
+        let email = clerk.user?.primaryEmailAddress?.emailAddress
+        guard BirthdayShowGate.isBirthday(), BirthdayShowGate.isAudience(email) else { return }
+        birthdayCanSkip = BirthdayShowGate.hasPlayed
+        birthdayEncoreOwed = !BirthdayShowGate.hasPlayed && !BirthdayShowGate.hasSeenEncore
+        BirthdayShowGate.markPlayed()
+        birthdayMoment = .main
     }
 
     private func considerDismissingSplash() {
